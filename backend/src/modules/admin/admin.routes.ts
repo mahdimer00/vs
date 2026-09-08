@@ -152,7 +152,8 @@ router.get("/admin/stats", authMiddleware, permissionMiddleware("dashboard"), as
 
   const [orders, promos, affiliates, products, expenses, debts, stockPurchases, storeSales] = await Promise.all([
     OrderModel.find()
-      .select("orderNumber status total createdAt customer.fullName customer.phone items.productId items.quantity items.unitPrice items.lineTotal items.productName")
+      .select("orderNumber status total createdAt customer.fullName customer.phone customer.wilaya items.productId items.quantity items.unitPrice items.lineTotal items.productName cancellationReason")
+      .populate("customer.wilaya", "name code")
       .lean(),
     PromoCodeModel.find().select("code usedCount").lean(),
     AffiliateModel.find().select("name balancePaid balanceApproved").lean(),
@@ -290,6 +291,53 @@ router.get("/admin/stats", authMiddleware, permissionMiddleware("dashboard"), as
     });
   }
 
+  // Dead stock: active products with stock > 0 but no delivered orders ever
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const recentDeliveredPids = new Set<string>();
+  for (const order of orders) {
+    if (!deliveredStatuses.has(order.status)) continue;
+    if (new Date(order.createdAt as Date) < thirtyDaysAgo) continue;
+    for (const item of order.items) {
+      recentDeliveredPids.add(String(item.productId));
+    }
+  }
+  const deadStockProducts = products
+    .filter((p) => p.status === "ACTIVE" && (p.stock ?? 0) > 0 && !p.isSoldOut && !recentDeliveredPids.has(String(p._id)))
+    .map((p) => ({ _id: p._id, name: p.name, slug: p.slug, stock: p.stock, images: p.images }))
+    .sort((a, b) => (b.stock ?? 0) - (a.stock ?? 0))
+    .slice(0, 20);
+
+  // Cancellation reason breakdown
+  const cancellationReasonBreakdown: Record<string, number> = {};
+  for (const order of orders) {
+    if (!cancelledStatuses.has(order.status)) continue;
+    const reason = (order as typeof order & { cancellationReason?: string }).cancellationReason || "غير محدد";
+    cancellationReasonBreakdown[reason] = (cancellationReasonBreakdown[reason] ?? 0) + 1;
+  }
+
+  // Wilaya performance (from all orders)
+  const wilayaMap = new Map<string, { name: string; total: number; delivered: number; cancelled: number; revenue: number }>();
+  for (const order of orders) {
+    const wilaya = order.customer?.wilaya;
+    if (!wilaya || typeof wilaya === "string") continue;
+    const w = wilaya as { name?: { ar?: string }; code?: string };
+    const wilayaName = w.name?.ar || String(wilaya);
+    const key = wilayaName;
+    const entry = wilayaMap.get(key) ?? { name: wilayaName, total: 0, delivered: 0, cancelled: 0, revenue: 0 };
+    entry.total++;
+    if (deliveredStatuses.has(order.status)) { entry.delivered++; entry.revenue += order.total; }
+    if (cancelledStatuses.has(order.status)) entry.cancelled++;
+    wilayaMap.set(key, entry);
+  }
+  const wilayaPerformance = [...wilayaMap.values()]
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 20)
+    .map((w) => ({
+      ...w,
+      deliveryRate: w.total > 0 ? Math.round((w.delivered / w.total) * 100) : 0,
+      cancelRate: w.total > 0 ? Math.round((w.cancelled / w.total) * 100) : 0,
+    }));
+
   // Top products by actual order count (not just slice)
   const productOrderCount = new Map<string, number>();
   const productProfitMap = new Map<string, { profit: number; revenue: number; count: number; name: unknown }>();
@@ -384,6 +432,12 @@ router.get("/admin/stats", authMiddleware, permissionMiddleware("dashboard"), as
     inTransitAmount,
     inTransitCost,
     inTransitProfit,
+    // Dead stock alert
+    deadStockProducts,
+    // Cancellation reason breakdown
+    cancellationReasonBreakdown,
+    // Wilaya performance
+    wilayaPerformance,
   });
 }));
 
@@ -930,6 +984,63 @@ router.delete("/admin/store-sales/:id", authMiddleware, permissionMiddleware("da
     await restoreStoreSaleStock(String(sale.productId), sale.quantity as number);
   }
 
+  return res.json({ success: true });
+}));
+
+// ─── Send daily Telegram report now ──────────────────────────────────────────
+router.post("/admin/send-daily-report", authMiddleware, roleMiddleware(["SUPER_ADMIN", "ADMIN"]), asyncHandler(async (_req, res) => {
+  const { sendTelegramMessage } = await import("../../utils/telegram.js");
+  const now = new Date();
+  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  const [todayOrders, products, todayExpenses] = await Promise.all([
+    OrderModel.find({ createdAt: { $gte: dayStart } }).lean(),
+    ProductModel.find().select("name stock purchasePrice").lean(),
+    ExpenseModel.find({ date: { $gte: dayStart } }).lean(),
+  ]);
+
+  const deliveredStatuses = new Set(["DELIVERED", "PICKED_UP"]);
+  const cancelledStatuses = new Set(["CANCELLED", "RETURNED", "FAILED"]);
+  const delivered = todayOrders.filter((o) => deliveredStatuses.has(o.status));
+  const cancelled = todayOrders.filter((o) => cancelledStatuses.has(o.status));
+  const revenue = delivered.reduce((s, o) => s + o.total, 0);
+  const costMap = new Map(products.filter((p) => p.purchasePrice).map((p) => [String(p._id), p.purchasePrice as number]));
+  const profit = delivered.reduce((sum, o) =>
+    sum + o.items.reduce((s, item) => {
+      const cost = costMap.get(String(item.productId));
+      return s + (cost != null ? (item.unitPrice - cost) * (item.quantity ?? 1) : 0);
+    }, 0), 0);
+  const todayExpTotal = todayExpenses.reduce((s, e) => s + (e.amount as number), 0);
+  const lowStock = products.filter((p) => (p.stock ?? 0) > 0 && (p.stock ?? 0) <= 3);
+
+  const statusAr: Record<string, string> = {
+    CONFIRMED: "مؤكد", PROCESSING: "جاري المعالجة", SHIPPED: "مشحون",
+    DELIVERED: "مسلّم", PICKED_UP: "استلم", CANCELLED: "ملغي",
+    RETURNED: "مرجوع", FAILED: "فاشل",
+    PENDING_AI_CONFIRMATION: "في الانتظار", AWAITING_CALL_CONFIRMATION: "ينتظر تأكيد",
+  };
+  const statusCounts: Record<string, number> = {};
+  for (const o of todayOrders) statusCounts[o.status] = (statusCounts[o.status] ?? 0) + 1;
+  const statusLines = Object.entries(statusCounts).map(([s, c]) => `  • ${statusAr[s] ?? s}: ${c}`).join("\n");
+  const fmt = (n: number) => n.toLocaleString("ar-DZ");
+
+  const lines = [
+    `📊 *تقرير اليوم — ${now.toLocaleDateString("ar-DZ")}*`,
+    ``,
+    `📦 إجمالي الطلبات: *${todayOrders.length}*`,
+    statusLines,
+    ``,
+    `✅ مُسلَّم: *${delivered.length}*  |  ❌ ملغي/مرجوع: *${cancelled.length}*`,
+    `💰 إيرادات: *${fmt(revenue)} دج*`,
+  ];
+  if (profit > 0) lines.push(`📈 ربح إجمالي: *${fmt(profit)} دج*`);
+  if (todayExpTotal > 0) lines.push(`🔴 مصاريف اليوم: *${fmt(todayExpTotal)} دج*`);
+  if (profit > 0 && todayExpTotal > 0) lines.push(`💎 صافي الربح: *${fmt(profit - todayExpTotal)} دج*`);
+  if (lowStock.length > 0) {
+    lines.push(`\n⚠️ *مخزون منخفض:*`);
+    for (const p of lowStock.slice(0, 5)) lines.push(`  • ${(p.name as { ar?: string })?.ar ?? "?"}: ${p.stock} قطعة`);
+  }
+
+  await sendTelegramMessage(lines.join("\n"));
   return res.json({ success: true });
 }));
 

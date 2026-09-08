@@ -901,6 +901,7 @@ router.patch(
     const input = z
       .object({
         status: z.enum(ORDER_STATUS_VALUES),
+        cancellationReason: z.string().max(300).optional(),
       })
       .parse(req.body);
 
@@ -923,6 +924,9 @@ router.patch(
     existing.status = input.status;
     existing.stockReserved = willBeReserved || keepReservedStock;
     if (shouldReleaseStock) existing.aiConfirmed = false;
+    if (input.cancellationReason) {
+      (existing as typeof existing & { cancellationReason: string }).cancellationReason = input.cancellationReason;
+    }
 
     // Cancel ZR Express parcel when order is cancelled / returned / failed
     const ZR_CANCEL_STATUSES = new Set(["CANCELLED", "RETURNED", "FAILED"]);

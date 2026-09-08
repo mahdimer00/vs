@@ -204,6 +204,7 @@ export interface Order {
   userAgent?: string | null;
   createdAt: string;
   confirmationToken?: string;
+  cancellationReason?: string | null;
 }
 
 export interface Commission {
@@ -296,6 +297,7 @@ export interface StoreSale {
   notes?: string;
   date: string;
   productId?: string;
+  stockDeducted?: boolean;
   createdAt: string;
 }
 
@@ -423,6 +425,12 @@ export interface DashboardStats {
   monthlyRevenueSeries: Array<{ label: string; revenue: number; orders: number; profit: number }>;
   // Top products by profit
   topProfitProducts: Array<{ productId: string; name: LocalizedText; profit: number; revenue: number; count: number }>;
+  // Dead stock alert
+  deadStockProducts?: Array<{ _id: string; name: LocalizedText; slug: string; stock: number; images?: string[] }>;
+  // Cancellation reason breakdown
+  cancellationReasonBreakdown?: Record<string, number>;
+  // Wilaya performance
+  wilayaPerformance?: Array<{ name: string; total: number; delivered: number; cancelled: number; revenue: number; deliveryRate: number; cancelRate: number }>;
 }
 
 export interface CartItem {

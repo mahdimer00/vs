@@ -65,6 +65,7 @@ const orderSchema = new Schema(
     userAgent: { type: String, default: null },
     honeypot: { type: String, default: null },
     formDuration: { type: Number, default: null },
+    cancellationReason: { type: String, default: null },
   },
   { timestamps: true },
 );

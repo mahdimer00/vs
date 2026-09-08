@@ -555,6 +555,8 @@ export function AdminDashboardPage() {
     orderNumber: "",
   });
   const [orderActionId, setOrderActionId] = useState<string | null>(null);
+  const [cancelReasonModal, setCancelReasonModal] = useState<{ orderId: string; status: Order["status"]; orderNumber: string } | null>(null);
+  const [cancelReasonInput, setCancelReasonInput] = useState("");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [subAdminForm, setSubAdminForm] = useState<SubAdminFormState>(defaultSubAdminForm);
   const [subAdminDrafts, setSubAdminDrafts] = useState<Record<string, { permissions: AdminPermission[]; password: string }>>({});
@@ -3549,6 +3551,112 @@ export function AdminDashboardPage() {
           );
         })()}
 
+        {/* ── WILAYA PERFORMANCE TABLE ── */}
+        {stats.wilayaPerformance && stats.wilayaPerformance.length > 0 && (() => {
+          const wilayas = stats.wilayaPerformance!;
+          return (
+            <div className="surface-card overflow-hidden p-0">
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+                <div className="flex items-center gap-2 font-bold text-slate-800">
+                  <MapPin className="h-4 w-4 text-indigo-500" />
+                  {isAr ? "أداء الولايات" : "Wilaya Performance"}
+                </div>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{isAr ? "معدل التسليم" : "delivery rate"}</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[480px] text-sm">
+                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="px-4 py-2.5 text-start">{isAr ? "الولاية" : "Wilaya"}</th>
+                      <th className="px-3 py-2.5 text-center">{isAr ? "الطلبات" : "Orders"}</th>
+                      <th className="px-3 py-2.5 text-center">{isAr ? "تسليم" : "Delivered"}</th>
+                      <th className="px-3 py-2.5 text-center">{isAr ? "إلغاء" : "Cancelled"}</th>
+                      <th className="px-3 py-2.5 text-center">{isAr ? "معدل التسليم" : "Del. Rate"}</th>
+                      <th className="px-3 py-2.5 text-end">{isAr ? "الإيرادات" : "Revenue"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {wilayas.map((w) => (
+                      <tr key={w.name} className="hover:bg-slate-50/50">
+                        <td className="px-4 py-2.5 font-semibold text-slate-800">{w.name}</td>
+                        <td className="px-3 py-2.5 text-center text-slate-600">{w.total}</td>
+                        <td className="px-3 py-2.5 text-center text-emerald-700 font-semibold">{w.delivered}</td>
+                        <td className="px-3 py-2.5 text-center text-rose-600">{w.cancelled}</td>
+                        <td className="px-3 py-2.5 text-center">
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${w.deliveryRate >= 70 ? "bg-emerald-100 text-emerald-700" : w.deliveryRate >= 50 ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-700"}`}>
+                            {w.deliveryRate}%
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-end text-sky-700 font-semibold">{w.revenue > 0 ? formatCurrency(w.revenue, language) : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ── DEAD STOCK ALERT ── */}
+        {stats.deadStockProducts && stats.deadStockProducts.length > 0 && (
+          <div className="surface-card overflow-hidden p-0">
+            <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/60 px-5 py-3.5">
+              <div className="flex items-center gap-2 font-bold text-amber-800">
+                <PackageX className="h-4 w-4" />
+                {isAr ? `تنبيه: منتجات بلا مبيعات — ${stats.deadStockProducts.length} منتج` : `Dead Stock Alert — ${stats.deadStockProducts.length} products`}
+              </div>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600">{isAr ? "لا طلبات خلال 30 يوم" : "no orders in 30 days"}</span>
+            </div>
+            <div className="divide-y divide-slate-50">
+              {stats.deadStockProducts.slice(0, 8).map((p) => (
+                <div key={String(p._id)} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {p.images?.[0] && <img src={p.images[0]} alt="" className="h-8 w-8 rounded-lg object-cover shrink-0" />}
+                    <Link to={`/gestion/products?highlight=${String(p._id)}`} className="min-w-0 text-sm font-semibold text-slate-800 truncate hover:underline">
+                      {getLocalizedText(p.name, language)}
+                    </Link>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                    {p.stock} {isAr ? "قطعة" : "in stock"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── CANCELLATION REASON BREAKDOWN ── */}
+        {stats.cancellationReasonBreakdown && Object.keys(stats.cancellationReasonBreakdown).length > 0 && (() => {
+          const reasons = Object.entries(stats.cancellationReasonBreakdown!).sort((a, b) => b[1] - a[1]);
+          const total = reasons.reduce((s, [, c]) => s + c, 0);
+          return (
+            <div className="surface-card overflow-hidden p-0">
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+                <div className="flex items-center gap-2 font-bold text-slate-800">
+                  <AlertTriangle className="h-4 w-4 text-rose-500" />
+                  {isAr ? `أسباب الإلغاء (${total} طلب ملغى)` : `Cancellation Reasons (${total} cancelled)`}
+                </div>
+              </div>
+              <div className="divide-y divide-slate-50">
+                {reasons.map(([reason, count]) => (
+                  <div key={reason} className="flex items-center gap-3 px-5 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-slate-800">{reason}</div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-full rounded-full bg-rose-400" style={{ width: `${Math.round((count / total) * 100)}%` }} />
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-end">
+                      <span className="text-sm font-bold text-rose-700">{count}</span>
+                      <span className="ms-1 text-xs text-slate-400">{Math.round((count / total) * 100)}%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* ── ABANDONED ORDERS DETAIL + WHATSAPP ── */}
         {stats.abandonedOrderDetails.length > 0 && (() => {
           const normalizePhone = (phone: string): string => {
@@ -3654,6 +3762,20 @@ export function AdminDashboardPage() {
                 <span className={`font-bold ${stats.outOfStockProducts > 0 ? "text-rose-600" : "text-emerald-600"}`}>{stats.outOfStockProducts}</span>
               </div>
             </div>
+            <button
+              type="button"
+              className="w-full rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+              onClick={async () => {
+                try {
+                  await adminService.sendDailyReport(token);
+                  pushToast(isAr ? "تم إرسال التقرير إلى تيليغرام ✓" : "Daily report sent to Telegram ✓", "success");
+                } catch {
+                  pushToast(isAr ? "فشل إرسال التقرير — تحقق من إعدادات تيليغرام" : "Failed to send report", "error");
+                }
+              }}
+            >
+              📊 {isAr ? "إرسال تقرير اليوم الآن" : "Send Daily Report Now"}
+            </button>
           </div>
         </div>
       </div>
@@ -4596,10 +4718,10 @@ export function AdminDashboardPage() {
     URL.revokeObjectURL(url);
   };
 
-  const updateOrderStatusAction = async (orderId: string, status: Order["status"]) => {
+  const updateOrderStatusAction = async (orderId: string, status: Order["status"], cancellationReason?: string) => {
     setOrderActionId(orderId);
     try {
-      await adminService.updateOrderStatus(token, orderId, status);
+      await adminService.updateOrderStatus(token, orderId, status, cancellationReason);
       await loadAll();
     } catch (error) {
       pushToast(error instanceof ApiError ? error.message : translate(language, "adminActionError"), "error");
@@ -4609,6 +4731,12 @@ export function AdminDashboardPage() {
   };
 
   const confirmUpdateStatus = (orderId: string, status: Order["status"], orderNumber: string) => {
+    const cancelStatuses = new Set(["CANCELLED", "RETURNED", "FAILED"]);
+    if (cancelStatuses.has(status)) {
+      setCancelReasonInput("");
+      setCancelReasonModal({ orderId, status, orderNumber });
+      return;
+    }
     const statusLabel = translate(language, `status_${status}` as TranslationKey);
     setConfirmModal({
       title: language === "ar" ? "تغيير حالة الطلب" : language === "fr" ? "Changer le statut" : "Change Order Status",
@@ -4618,7 +4746,7 @@ export function AdminDashboardPage() {
           ? `Changer le statut de la commande ${orderNumber} en "${statusLabel}" ?`
           : `Change order ${orderNumber} status to "${statusLabel}"?`,
       confirmLabel: language === "ar" ? "تأكيد" : language === "fr" ? "Confirmer" : "Confirm",
-      tone: ["CANCELLED", "RETURNED", "FAILED"].includes(status) ? "danger" : "info",
+      tone: "info",
       onConfirm: () => void updateOrderStatusAction(orderId, status),
     });
   };
@@ -8699,6 +8827,63 @@ export function AdminDashboardPage() {
           </div>
         </div>
       ) : null}
+
+      {/* Cancellation reason modal */}
+      {cancelReasonModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4" onClick={() => setCancelReasonModal(null)}>
+          <div className="w-full max-w-md rounded-3xl border border-rose-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="rounded-t-3xl bg-rose-50 border-b border-rose-100 px-6 py-5">
+              <div className="flex items-center gap-3">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-rose-100 text-rose-600">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <h2 className="text-lg font-semibold text-slate-950">{language === "ar" ? "إلغاء الطلب" : "Cancel Order"} #{cancelReasonModal.orderNumber}</h2>
+              </div>
+            </div>
+            <div className="px-6 py-5 space-y-3">
+              <p className="text-sm text-slate-500">{language === "ar" ? "اختر سبب الإلغاء (اختياري)" : "Select cancellation reason (optional)"}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(language === "ar"
+                  ? ["العميل لا يرد", "العميل ألغى", "سعر مرتفع", "المنتج غير متوفر", "عنوان خاطئ", "طلب مكرر", "لم يتم التأكيد"]
+                  : ["No answer", "Customer cancelled", "High price", "Out of stock", "Wrong address", "Duplicate order", "Not confirmed"]
+                ).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setCancelReasonInput(cancelReasonInput === r ? "" : r)}
+                    className={`rounded-xl border px-3 py-2 text-sm font-semibold text-start transition ${cancelReasonInput === r ? "border-rose-400 bg-rose-50 text-rose-800" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-rose-200"}`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder={language === "ar" ? "أو اكتب سبباً مخصصاً..." : "Or type a custom reason..."}
+                value={cancelReasonInput}
+                onChange={(e) => setCancelReasonInput(e.target.value)}
+                className="field-input w-full"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4">
+              <button type="button" onClick={() => setCancelReasonModal(null)} className="ghost-button px-5 py-2.5 text-sm">
+                {language === "ar" ? "تراجع" : "Back"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const m = cancelReasonModal;
+                  setCancelReasonModal(null);
+                  void updateOrderStatusAction(m.orderId, m.status, cancelReasonInput || undefined);
+                }}
+                className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-rose-700"
+              >
+                {language === "ar" ? "تأكيد الإلغاء" : "Confirm Cancel"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showAiTemplate ? (() => {
         const AI_PROMPT = selectedProductCategoryKind === "software" ? `أريد إضافة Logiciel / برنامج تسيير على متجري.

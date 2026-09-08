@@ -32,12 +32,15 @@ export const adminService = {
     if (Array.isArray(result)) return { orders: result, total: result.length };
     return result;
   },
-  updateOrderStatus(token: string, orderId: string, status: string) {
+  updateOrderStatus(token: string, orderId: string, status: string, cancellationReason?: string) {
     return apiRequest<Order>(`/api/admin/orders/${orderId}/status`, {
       method: "PATCH",
       token,
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(cancellationReason ? { cancellationReason } : {}) }),
     });
+  },
+  sendDailyReport(token: string) {
+    return apiRequest<{ success: boolean }>("/api/admin/send-daily-report", { method: "POST", token });
   },
   updateOrder(token: string, orderId: string, payload: Record<string, unknown>) {
     return apiRequest<Order>(`/api/admin/orders/${orderId}`, {
@@ -90,6 +93,9 @@ export const adminService = {
   },
   uploadImages(token: string, files: File[]) {
     return apiUploadMultiple<{ urls: string[] }>("/api/admin/uploads/bulk", files, token);
+  },
+  getProducts(token: string) {
+    return apiRequest<Product[]>("/api/admin/products", { token });
   },
   createProduct(token: string, payload: Record<string, unknown>) {
     return apiRequest<Product>("/api/admin/products", {
