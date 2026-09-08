@@ -41,6 +41,8 @@ import {
   Wallet,
   X,
   Youtube,
+  Zap,
+  ExternalLink,
 } from "lucide-react";
 import React, { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -83,7 +85,6 @@ import { DashboardShell } from "@/layout/DashboardShell";
 import { ApiError, sseUrl } from "@/services/apiClient";
 import { adminService } from "@/services/admin.service";
 import { orderService } from "@/services/order.service";
-import { productService } from "@/services/product.service";
 import { zrShippingService, type ZRTerritory } from "@/services/shipping.zr.service";
 import type {
   AdminNotifications,
@@ -99,6 +100,7 @@ import type {
   DashboardStats,
   Order,
   Product,
+  ProductVariant,
   PromoCode,
   SubAdmin,
   WebsiteSetting,
@@ -256,6 +258,40 @@ const defaultVariantDraft: VariantDraft = {
   price: "",
   stock: "",
 };
+
+const PRODUCT_BRAND_GROUPS = {
+  software: /microsoft|adobe|autodesk|kaspersky|eset|sage|odoo|quickbooks|logiciel|software|caisse|visa\s*store|gestion/i,
+  computer: /hp|dell|lenovo|asus|acer|toshiba|sony|msi|packard|emachines|microsoft|razer/i,
+  phone: /samsung|apple|xiaomi|huawei|honor|oppo|vivo|realme|infinix|tecno|oneplus|nokia|motorola|google/i,
+  accessory: /logitech|jbl|anker|bose|sony|lg|razer/i,
+};
+
+function normalizeAdminChoice(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
+    .trim();
+}
+
+function productCategoryKind(category?: Category | null): "software" | "computer" | "phone" | "accessory" | "general" {
+  if (!category) return "general";
+  const text = normalizeAdminChoice(`${category.slug} ${category.name.ar} ${category.name.fr} ${category.name.en}`);
+  if (/logiciel|software|programme|gestion|تسيير|تسيبر|برامج/.test(text)) return "software";
+  if (/laptop|ordinateur|pc|حواسيب|حاسوب|لابتوب/.test(text)) return "computer";
+  if (/phone|telephone|هاتف|هواتف/.test(text)) return "phone";
+  if (/accessoire|accessory|ملحق|ملحقات/.test(text)) return "accessory";
+  return "general";
+}
+
+function brandsForCategory(brands: Brand[], category?: Category | null) {
+  const activeBrands = brands.filter((brand) => brand.isActive !== false);
+  const kind = productCategoryKind(category);
+  if (kind === "general") return activeBrands;
+  const preferred = activeBrands.filter((brand) => PRODUCT_BRAND_GROUPS[kind].test(brand.name));
+  return preferred.length > 0 ? preferred : [];
+}
 
 type BannerFormState = {
   titleAr: string;
@@ -452,6 +488,7 @@ export function AdminDashboardPage() {
   const [storeSalesOpen, setStoreSalesOpen] = useState(false);
   const [storeSaleProductId, setStoreSaleProductId] = useState("");
   const [storeSalePrice, setStoreSalePrice] = useState("");
+  const [storeSaleQty, setStoreSaleQty] = useState(1);
   const [financeSubTab, setFinanceSubTab] = useState<"expenses" | "debts" | "stock-purchases" | "store-sales">("expenses");
   const [hideZeroStock, setHideZeroStock] = useState(true);
   const [productSearch, setProductSearch] = useState("");
@@ -485,9 +522,13 @@ export function AdminDashboardPage() {
   const [showAddProductForm, setShowAddProductForm] = useState(false);
   const [pcBuilder, setPcBuilder] = useState({ open: false, cpuBrand: "Intel", cpuModel: "", cpuGen: "8th", ram: "8GB DDR4", storageSize: "256GB", storageType: "SSD", screenSize: '15.6"', screenRes: "Full HD", gpu: "", os: "Windows 11", battery: "Bonne" });
   const [showAiTemplate, setShowAiTemplate] = useState(false);
+  const [aiStep, setAiStep] = useState<1 | 2>(1);
+  const [aiPaste, setAiPaste] = useState("");
 
   const [productForm, setProductForm] = useState<ProductFormState>(defaultProductForm);
   const [variantDrafts, setVariantDrafts] = useState<VariantDraft[]>([{ ...defaultVariantDraft }]);
+  const [quickProductBrandName, setQuickProductBrandName] = useState("");
+  const [quickProductBrandSaving, setQuickProductBrandSaving] = useState(false);
   const [categoryForm, setCategoryForm] = useState({ ar: "", fr: "", en: "", slug: "", image: "" });
   const [brandForm, setBrandForm] = useState({ name: "", logo: "" });
   const [bannerForm, setBannerForm] = useState<BannerFormState>(defaultBannerForm);
@@ -544,6 +585,15 @@ export function AdminDashboardPage() {
   const role = adminSession?.user.role;
   const userPermissions = adminSession?.user.permissions;
   const isSubAdmin = role === "SUB_ADMIN";
+  const selectedProductCategory = useMemo(
+    () => categories.find((category) => category._id === productForm.categoryId) ?? null,
+    [categories, productForm.categoryId],
+  );
+  const selectedProductCategoryKind = productCategoryKind(selectedProductCategory);
+  const filteredProductBrands = useMemo(
+    () => brandsForCategory(brands, selectedProductCategory),
+    [brands, selectedProductCategory],
+  );
 
   const badges: Partial<Record<AdminPermission, number | undefined>> = {
     affiliates: notifications?.pendingAffiliates,
@@ -616,7 +666,7 @@ export function AdminDashboardPage() {
         subAdminData,
       ] = await Promise.all([
         safe(adminService.getStats(token), null),
-        productService.getProducts(),
+        adminService.getProducts(token),
         adminService.getCategories(),
         adminService.getBrands(),
         safe(adminService.getBanners(token), []),
@@ -677,6 +727,98 @@ export function AdminDashboardPage() {
       : null,
     [orderEditDraft?.zrTerritoryId, selectedOrderEditZrTerritories],
   );
+
+  const orderReplacementProducts = useMemo(
+    () => products
+      .filter((product) => product.status === "ACTIVE" && product.variants.some((variant) => variant.stock > 0))
+      .sort((a, b) => getLocalizedText(a.name, language).localeCompare(getLocalizedText(b.name, language))),
+    [language, products],
+  );
+
+  const getOrderVariantLabel = (variant: ProductVariant) =>
+    [variant.ram, variant.storage, variant.color].filter(Boolean).join(" / ") || variant.sku || "Default";
+
+  const getOrderVariantOptionLabel = (variant: ProductVariant) =>
+    `${getOrderVariantLabel(variant)} - ${formatCurrency(variant.price, language)} - stock ${variant.stock}`;
+
+  const pickOrderVariant = (product: Product, variantId?: string) =>
+    product.variants.find((variant) => variant._id === variantId) ??
+    product.variants.find((variant) => variant.stock > 0) ??
+    product.variants[0] ??
+    null;
+
+  const applyOrderItemProduct = (itemIndex: number, productId: string, preferredVariantId?: string) => {
+    const product = products.find((entry) => entry._id === productId);
+    if (!product) {
+      return;
+    }
+
+    const variant = pickOrderVariant(product, preferredVariantId);
+    if (!variant) {
+      pushToast(language === "ar" ? "هذا المنتج لا يحتوي على خيار بيع صالح" : "This product has no sellable variant", "error");
+      return;
+    }
+
+    setOrderEditDraft((current) => current ? {
+      ...current,
+      items: current.items.map((entry, index) => index === itemIndex ? {
+        ...entry,
+        productId: product._id,
+        variantId: variant._id,
+        productSlug: product.slug,
+        variantLabel: getOrderVariantLabel(variant),
+        unitPrice: String(variant.price),
+        image: variant.images[0] || product.images[0] || entry.image,
+        productName: {
+          ar: product.name.ar ?? product.name.en ?? product.name.fr ?? "",
+          fr: product.name.fr ?? product.name.en ?? product.name.ar ?? "",
+          en: product.name.en ?? product.name.fr ?? product.name.ar ?? "",
+        },
+      } : entry),
+    } : current);
+  };
+
+  const addOrderEditItem = () => {
+    const product = orderReplacementProducts[0];
+    if (!product) {
+      pushToast(language === "ar" ? "لا يوجد منتج متاح لإضافته" : "No available product to add", "error");
+      return;
+    }
+
+    const variant = pickOrderVariant(product);
+    if (!variant) {
+      pushToast(language === "ar" ? "هذا المنتج لا يحتوي على خيار بيع صالح" : "This product has no sellable variant", "error");
+      return;
+    }
+
+    setOrderEditDraft((current) => current ? {
+      ...current,
+      items: [
+        ...current.items,
+        {
+          productId: product._id,
+          variantId: variant._id,
+          productSlug: product.slug,
+          variantLabel: getOrderVariantLabel(variant),
+          quantity: "1",
+          unitPrice: String(variant.price),
+          image: variant.images[0] || product.images[0],
+          productName: {
+            ar: product.name.ar ?? product.name.en ?? product.name.fr ?? "",
+            fr: product.name.fr ?? product.name.en ?? product.name.ar ?? "",
+            en: product.name.en ?? product.name.fr ?? product.name.ar ?? "",
+          },
+        },
+      ],
+    } : current);
+  };
+
+  const removeOrderEditItem = (itemIndex: number) => {
+    setOrderEditDraft((current) => current && current.items.length > 1 ? {
+      ...current,
+      items: current.items.filter((_, index) => index !== itemIndex),
+    } : current);
+  };
 
   useEffect(() => {
     if (!orderEditDraft?.customer.wilayaCode || !orderEditDraft.customer.commune.trim() || orderEditDraft.zrTerritoryId) {
@@ -845,10 +987,12 @@ export function AdminDashboardPage() {
       ) as Record<AffiliateLevel, { commissionRate: string; referralBonus: string }>,
     );
     const defaultTiers = [
-      { maxPrice: "23500", amount: "500" },
-      { maxPrice: "35000", amount: "750" },
-      { maxPrice: "45000", amount: "1000" },
-      { maxPrice: "", amount: "1500" },
+      { maxPrice: "20000", amount: "500" },
+      { maxPrice: "28500", amount: "750" },
+      { maxPrice: "35000", amount: "1000" },
+      { maxPrice: "45000", amount: "1250" },
+      { maxPrice: "55000", amount: "1500" },
+      { maxPrice: "", amount: "2000" },
     ];
     setTierDrafts(
       settings.commissionTiers && settings.commissionTiers.length > 0
@@ -1035,7 +1179,7 @@ export function AdminDashboardPage() {
 
   const startEditProduct = (product: Product) => {
     setEditingProductId(product._id);
-    setTimeout(() => document.getElementById("product-add-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    setTimeout(() => document.getElementById("add-product-form-top")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     setProductForm({
       nameAr: product.name.ar,
       nameFr: product.name.fr,
@@ -1083,6 +1227,63 @@ export function AdminDashboardPage() {
     setProductForm(defaultProductForm);
     setVariantDrafts([{ ...defaultVariantDraft }]);
     setShowAddProductForm(false);
+  };
+
+  const updateProductCategory = (categoryId: string) => {
+    const nextCategory = categories.find((category) => category._id === categoryId) ?? null;
+    const nextBrands = brandsForCategory(brands, nextCategory);
+    const keepCurrentBrand = nextBrands.some((brand) => brand._id === productForm.brandId);
+    const categoryKind = productCategoryKind(nextCategory);
+
+    setProductForm((current) => ({
+      ...current,
+      categoryId,
+      brandId: keepCurrentBrand ? current.brandId : (nextBrands.length === 1 ? nextBrands[0]._id : ""),
+      condition: categoryKind === "software" ? "NEW" : current.condition,
+      stock: categoryKind === "software" && current.stock === "1" ? "999" : current.stock,
+      specifications: categoryKind === "software" && current.specifications.length === 1 && !current.specifications[0].key && !current.specifications[0].value
+        ? [
+          { key: "نوع البرنامج", value: "Logiciel de gestion" },
+          { key: "النشاط المناسب", value: "Fast Food / Restaurant / Magasin" },
+          { key: "طريقة التنصيب", value: "Installation locale ou Cloud" },
+          { key: "الدعم", value: "شرح ومتابعة بعد التنصيب" },
+          { key: "", value: "" },
+        ]
+        : current.specifications,
+    }));
+  };
+
+  const createQuickProductBrand = async () => {
+    const name = quickProductBrandName.trim();
+    if (!name) {
+      pushToast(language === "ar" ? "اكتب اسم الماركة أولاً" : "Add the brand name first", "error");
+      return;
+    }
+
+    const existing = brands.find((brand) => normalizeAdminChoice(brand.name) === normalizeAdminChoice(name));
+    if (existing) {
+      setProductForm((current) => ({ ...current, brandId: existing._id }));
+      setQuickProductBrandName("");
+      pushToast(language === "ar" ? "الماركة موجودة وتم اختيارها" : "Brand exists and was selected", "success");
+      return;
+    }
+
+    setQuickProductBrandSaving(true);
+    try {
+      const created = await adminService.createBrand(token, {
+        name,
+        logo: selectedProductCategoryKind === "software" ? "https://www.google.com/s2/favicons?domain=microsoft.com&sz=128" : "",
+        isActive: true,
+      });
+      setBrands((current) => [...current, created]);
+      setProductForm((current) => ({ ...current, brandId: created._id }));
+      setQuickProductBrandName("");
+      pushToast(language === "ar" ? "تم إنشاء الماركة واختيارها" : "Brand created and selected", "success");
+    } catch (error) {
+      pushToast(error instanceof ApiError ? error.message : translate(language, "adminActionError"), "error");
+    } finally {
+      setQuickProductBrandSaving(false);
+    }
   };
 
   const submitProduct = async (event: React.FormEvent) => {
@@ -1270,7 +1471,6 @@ export function AdminDashboardPage() {
       { value: "30d", label: translate(language, "analytics30d") },
       { value: "custom", label: translate(language, "analyticsCustom") },
     ] as const;
-
     const handlePeriodChange = (value: string) => {
       setAnalyticsPeriod(value);
       if (value !== "custom") {
@@ -1285,455 +1485,584 @@ export function AdminDashboardPage() {
     };
 
     const data = analyticsData;
+    const isAr = language === "ar";
 
-    // Simple SVG bar chart
-    const BarChart = ({
-      bars,
-      color,
-      formatTip,
-    }: {
-      bars: Array<{ label: string; value: number }>;
-      color: string;
-      formatTip: (v: number) => string;
-    }) => {
-      const max = Math.max(...bars.map((b) => b.value), 1);
-      return (
-        <div className="flex h-40 items-end gap-1">
-          {bars.map((bar) => {
-            const height = Math.max(4, Math.round((bar.value / max) * 100));
-            return (
-              <div key={bar.label} className="group relative flex flex-1 flex-col items-center gap-1" title={`${bar.label}: ${formatTip(bar.value)}`}>
-                <div
-                  className={`w-full rounded-t-md transition-all ${color}`}
-                  style={{ height: `${height}%` }}
-                />
-                <span className="truncate text-center text-[10px] text-slate-400">
-                  {bar.label.slice(5)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      );
+    const exportCsv = () => {
+      if (!data) return;
+      const rows = [
+        ["Metric", "Value"],
+        ["Visitors", String(data.totalVisitors)],
+        ["Today Visitors", String(data.todayVisitors)],
+        ["Product Views", String(data.productViews)],
+        ["Total Orders", String(data.ordersCount)],
+        ["Revenue (DZD)", String(data.revenueTotal)],
+        ["Conversion Rate", String(data.conversionRate)],
+      ];
+      const csv = rows.map((r) => r.join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `analytics-${analyticsPeriod}-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
     };
 
-    const statusColors: Record<string, string> = {
-      PENDING_AI_CONFIRMATION: "bg-slate-400",
-      AWAITING_CALL_CONFIRMATION: "bg-amber-400",
-      CONFIRMED: "bg-sky-400",
-      PROCESSING: "bg-blue-400",
-      SHIPPED: "bg-violet-400",
-      DELIVERED: "bg-emerald-500",
-      PICKED_UP: "bg-teal-500",
-      CANCELLED: "bg-rose-500",
-      RETURNED: "bg-orange-500",
-      FAILED: "bg-red-400",
+    const generateInsights = (): { type: "success" | "warning" | "danger" | "info"; icon: string; text: string }[] => {
+      if (!data) return [];
+      const ins: { type: "success" | "warning" | "danger" | "info"; icon: string; text: string }[] = [];
+      if (data.conversionRate < 0.5 && data.totalVisitors > 20) {
+        ins.push({ type: "danger", icon: "⚠️", text: isAr ? `معدل التحويل منخفض جداً (${data.conversionRate}%) — ارفع جودة الصور وراجع الأسعار` : `Conversion très faible (${data.conversionRate}%) — améliorez photos & prix` });
+      } else if (data.conversionRate >= 3) {
+        ins.push({ type: "success", icon: "🏆", text: isAr ? `معدل تحويل ممتاز ${data.conversionRate}%! منتجاتك تبيع بشكل رائع` : `Conversion excellente ${data.conversionRate}% ! Vos produits se vendent très bien` });
+      }
+      const deadProducts = (data.conversionByProduct ?? []).filter(p => p.views >= 15 && p.orders === 0);
+      if (deadProducts.length > 0) {
+        ins.push({ type: "warning", icon: "👁", text: isAr ? `${deadProducts.length} منتج يحصل على مشاهدات كثيرة بدون طلبات — راجع السعر والصور` : `${deadProducts.length} produit(s) avec vues mais 0 ventes → réviser prix/photos` });
+      }
+      if (data.ordersByHour && data.ordersByHour.some(v => v > 0)) {
+        const peak = data.ordersByHour.indexOf(Math.max(...data.ordersByHour));
+        const peakCount = Math.max(...data.ordersByHour);
+        if (peakCount > 0) ins.push({ type: "info", icon: "⏰", text: isAr ? `ساعة الذروة ${peak}:00 — أطلق عروضك وإعلاناتك في هذا الوقت لتحقيق أكبر المبيعات` : `Pic d'activité: ${peak}h00 — lancez vos promotions & publicités à ce moment` });
+      }
+      if (data.revenueByWilaya?.[0]) ins.push({ type: "info", icon: "📍", text: isAr ? `أفضل ولاية: ${data.revenueByWilaya[0].name} — ركز حملاتك الإعلانية هناك` : `Wilaya n°1: ${data.revenueByWilaya[0].name} — concentrez vos campagnes là-bas` });
+      if ((data.avgOrderValue ?? 0) > 0) ins.push({ type: "info", icon: "💡", text: isAr ? `متوسط قيمة الطلب ${formatCurrency(Math.round(data.avgOrderValue ?? 0), language)} — ارفعه بعروض الشراء المزدوج أو الإكسسوارات` : `Panier moyen: ${formatCurrency(Math.round(data.avgOrderValue ?? 0), language)} — augmentez avec des offres groupées` });
+      if (data.lastHourVisitors > 5) ins.push({ type: "info", icon: "🔴", text: isAr ? `${data.lastHourVisitors} زائر في الساعة الأخيرة — المتجر نشط الآن` : `${data.lastHourVisitors} visiteurs cette heure — le store est actif maintenant` });
+      return ins;
+    };
+    const insights = generateInsights();
+    const insightStyle: Record<string, string> = {
+      success: "border-emerald-200 bg-emerald-50 text-emerald-900",
+      warning: "border-amber-200 bg-amber-50 text-amber-900",
+      danger: "border-rose-200 bg-rose-50 text-rose-900",
+      info: "border-sky-200 bg-sky-50 text-sky-900",
+    };
+
+    const statusAr: Record<string, string> = {
+      PENDING_AI_CONFIRMATION: "انتظار AI", AWAITING_CALL_CONFIRMATION: "انتظار مكالمة",
+      CONFIRMED: "مؤكد", PROCESSING: "جاري", SHIPPED: "شُحن",
+      DELIVERED: "مُسلَّم", PICKED_UP: "استُلم", CANCELLED: "ملغى",
+      RETURNED: "مُرجع", FAILED: "فشل",
+    };
+    const statusDot: Record<string, string> = {
+      PENDING_AI_CONFIRMATION: "bg-slate-400", AWAITING_CALL_CONFIRMATION: "bg-amber-400",
+      CONFIRMED: "bg-sky-500", PROCESSING: "bg-blue-500", SHIPPED: "bg-violet-500",
+      DELIVERED: "bg-emerald-500", PICKED_UP: "bg-teal-500",
+      CANCELLED: "bg-rose-500", RETURNED: "bg-orange-500", FAILED: "bg-red-500",
     };
 
     return (
-      <div className="space-y-6">
-        {/* Period filter */}
-        <Panel title={translate(language, "analyticsTitle")}>
-          <div className="flex flex-wrap items-center gap-3">
-            {periods.map((p) => (
-              <button
-                key={p.value}
-                type="button"
-                onClick={() => handlePeriodChange(p.value)}
-                className={`rounded-full px-4 py-2 text-sm font-medium transition ${
-                  analyticsPeriod === p.value
-                    ? "bg-slate-950 text-white"
-                    : "border border-slate-200 text-slate-600 hover:border-slate-300"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+      <div className="space-y-5">
+
+        {/* ── PERIOD SELECTOR BAR ── */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <div className="grid h-8 w-8 place-items-center rounded-lg bg-indigo-100">
+              <BarChart3 className="h-4 w-4 text-indigo-600" />
+            </div>
+            <span className="font-black text-slate-900">{isAr ? "لوحة الإحصائيات" : "Tableau Analytics"}</span>
           </div>
-          {analyticsPeriod === "custom" && (
-            <div className="mt-4 flex flex-wrap items-end gap-3">
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">{translate(language, "analyticsFrom")}</label>
-                <input
-                  type="date"
-                  value={analyticsFrom}
-                  onChange={(e) => setAnalyticsFrom(e.target.value)}
-                  className="field-input"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">{translate(language, "analyticsTo")}</label>
-                <input
-                  type="date"
-                  value={analyticsTo}
-                  onChange={(e) => setAnalyticsTo(e.target.value)}
-                  className="field-input"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleCustomApply}
-                disabled={!analyticsFrom || !analyticsTo}
-                className="primary-button"
-              >
-                {translate(language, "analyticsCustom")}
-              </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              {periods.map((p) => (
+                <button
+                  key={p.value}
+                  type="button"
+                  onClick={() => handlePeriodChange(p.value)}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${analyticsPeriod === p.value ? "bg-slate-950 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
-          )}
-          {data ? (
-            <div className="mt-4 border-t border-slate-100 pt-4">
-              <button
-                type="button"
-                onClick={() => {
-                  const rows = [
-                    ["Metric", "Value"],
-                    ["Visitors", String(data.totalVisitors)],
-                    ["Today Visitors", String(data.todayVisitors)],
-                    ["Product Views", String(data.productViews)],
-                    ["Total Orders", String(data.ordersCount)],
-                    ["Revenue (DZD)", String(data.revenueTotal)],
-                    ["Conversion Rate", String(data.conversionRate)],
-                  ];
-                  const csv = rows.map((r) => r.join(",")).join("\n");
-                  const blob = new Blob([csv], { type: "text/csv" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `analytics-${analyticsPeriod}-${new Date().toISOString().slice(0, 10)}.csv`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-                className="ghost-button gap-2"
-              >
-                <Download className="h-4 w-4" />
-                تصدير CSV
+            {data && (
+              <button type="button" onClick={exportCsv} className="ghost-button gap-1.5 px-3 py-2 text-xs">
+                <Download className="h-3.5 w-3.5" />
+                CSV
               </button>
+            )}
+          </div>
+        </div>
+
+        {/* Custom date range */}
+        {analyticsPeriod === "custom" && (
+          <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-500">{translate(language, "analyticsFrom")}</label>
+              <input type="date" value={analyticsFrom} onChange={(e) => setAnalyticsFrom(e.target.value)} className="field-input" />
             </div>
-          ) : null}
-        </Panel>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-500">{translate(language, "analyticsTo")}</label>
+              <input type="date" value={analyticsTo} onChange={(e) => setAnalyticsTo(e.target.value)} className="field-input" />
+            </div>
+            <button type="button" onClick={handleCustomApply} disabled={!analyticsFrom || !analyticsTo} className="primary-button">
+              {isAr ? "تطبيق" : "Appliquer"}
+            </button>
+          </div>
+        )}
 
         {analyticsLoading ? (
-          <div className="flex justify-center py-16">
-            <div className="text-sm text-slate-500">{translate(language, "analyticsLoading")}</div>
+          <div className="flex flex-col items-center justify-center gap-4 py-28">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
+            <div className="text-sm font-medium text-slate-500">{translate(language, "analyticsLoading")}</div>
           </div>
         ) : !data ? (
           <EmptyState title={translate(language, "analyticsNoData")} description="" />
         ) : (
           <>
-            {/* ── LIVE STATS (last hour) ── */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                { label: language === "ar" ? "زوار آخر ساعة" : "Last 1h visitors", value: String(data.lastHourVisitors), color: "text-rose-600" },
-                { label: language === "ar" ? "طلبات آخر ساعة" : "Last 1h orders", value: String(data.lastHourOrders), color: "text-rose-600" },
-                { label: language === "ar" ? "متوسط قيمة الطلب" : "Avg order value", value: formatCurrency(data.avgOrderValue ?? 0, language), color: "text-teal-700" },
-                { label: language === "ar" ? "معدل التحويل" : "Conversion rate", value: `${data.conversionRate}%`, color: data.conversionRate < 1 ? "text-rose-600" : data.conversionRate < 3 ? "text-amber-600" : "text-emerald-600" },
-              ].map(({ label, value, color }) => (
-                <div key={label} className="stat-card text-center">
-                  <div className="text-xs text-slate-400">{label}</div>
-                  <div className={`mt-1.5 text-xl font-black ${color}`}>{value}</div>
+            {/* ── KPI HERO CARDS ── */}
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+              {/* Visitors */}
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-sky-500 to-sky-600 p-5 text-white shadow-lg shadow-sky-100">
+                <div className="absolute -end-5 -top-5 h-24 w-24 rounded-full bg-white/10" />
+                <div className="relative">
+                  <div className="flex items-center gap-2 opacity-90">
+                    <Users className="h-4 w-4" />
+                    <span className="text-[11px] font-black uppercase tracking-wider">{isAr ? "الزوار" : "Visiteurs"}</span>
+                  </div>
+                  <div className="mt-2 text-3xl font-black tabular-nums">{data.totalVisitors.toLocaleString()}</div>
+                  <div className="mt-1 text-sm opacity-75">{data.todayVisitors} {isAr ? "اليوم" : "auj."}</div>
+                  {data.lastHourVisitors > 0 && (
+                    <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold">
+                      🔴 {data.lastHourVisitors} {isAr ? "آخر ساعة" : "/ heure"}
+                    </div>
+                  )}
                 </div>
-              ))}
+              </div>
+              {/* Product Views */}
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-600 p-5 text-white shadow-lg shadow-indigo-100">
+                <div className="absolute -end-5 -top-5 h-24 w-24 rounded-full bg-white/10" />
+                <div className="relative">
+                  <div className="flex items-center gap-2 opacity-90">
+                    <BarChart3 className="h-4 w-4" />
+                    <span className="text-[11px] font-black uppercase tracking-wider">{isAr ? "مشاهدات" : "Vues produits"}</span>
+                  </div>
+                  <div className="mt-2 text-3xl font-black tabular-nums">{data.productViews.toLocaleString()}</div>
+                  <div className="mt-1 text-sm opacity-75">{isAr ? "مشاهدة منتج" : "vues de produits"}</div>
+                </div>
+              </div>
+              {/* Orders */}
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 p-5 text-white shadow-lg shadow-amber-100">
+                <div className="absolute -end-5 -top-5 h-24 w-24 rounded-full bg-white/10" />
+                <div className="relative">
+                  <div className="flex items-center gap-2 opacity-90">
+                    <ShoppingCart className="h-4 w-4" />
+                    <span className="text-[11px] font-black uppercase tracking-wider">{isAr ? "الطلبات" : "Commandes"}</span>
+                  </div>
+                  <div className="mt-2 text-3xl font-black tabular-nums">{data.ordersCount.toLocaleString()}</div>
+                  <div className="mt-1 text-sm opacity-75">{data.lastHourOrders} {isAr ? "آخر ساعة" : "/ dernière heure"}</div>
+                  <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold">
+                    📈 {data.conversionRate}% {isAr ? "تحويل" : "conv."}
+                  </div>
+                </div>
+              </div>
+              {/* Revenue */}
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 p-5 text-white shadow-lg shadow-emerald-100">
+                <div className="absolute -end-5 -top-5 h-24 w-24 rounded-full bg-white/10" />
+                <div className="relative">
+                  <div className="flex items-center gap-2 opacity-90">
+                    <Wallet className="h-4 w-4" />
+                    <span className="text-[11px] font-black uppercase tracking-wider">{isAr ? "الإيرادات" : "Revenus"}</span>
+                  </div>
+                  <div className="mt-2 break-words text-2xl font-black">{formatCurrency(Math.round(data.revenueTotal), language)}</div>
+                  <div className="mt-1 text-sm opacity-75">{formatCurrency(Math.round(data.revenueToday), language)} {isAr ? "اليوم" : "auj."}</div>
+                  {(data.profitTotal ?? 0) > 0 && (
+                    <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold">
+                      💰 +{formatCurrency(Math.round(data.profitTotal ?? 0), language)} {isAr ? "ربح" : "profit"}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
-            {/* ── PROFIT SUMMARY CARD ── */}
+            {/* ── SMART INSIGHTS ── */}
+            {insights.length > 0 && (
+              <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-orange-50/40 p-5">
+                <div className="mb-4 flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-amber-600" />
+                  <span className="font-black text-amber-900">{isAr ? "توصيات ذكية" : "Recommandations intelligentes"}</span>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {insights.map((ins, i) => (
+                    <div key={i} className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm ${insightStyle[ins.type]}`}>
+                      <span className="mt-0.5 shrink-0 text-base leading-none">{ins.icon}</span>
+                      <span className="leading-snug">{ins.text}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ── P&L SUMMARY ── */}
             {(data.profitTotal ?? 0) > 0 && (() => {
               const pt = data.profitTotal ?? 0;
               const margin = data.avgMargin ?? 0;
-              const cogs = data.revenueTotal - pt;
+              const cogs = Math.max(0, data.revenueTotal - pt);
               const profitable = pt >= 0;
               return (
-                <div className={`surface-card overflow-hidden p-0 ring-2 ${profitable ? "ring-emerald-200" : "ring-rose-200"}`}>
-                  <div className={`flex items-center justify-between border-b px-5 py-3 ${profitable ? "border-emerald-100 bg-emerald-50/60" : "border-rose-100 bg-rose-50/60"}`}>
+                <div className={`overflow-hidden rounded-2xl border shadow-sm ${profitable ? "border-emerald-200" : "border-rose-200"}`}>
+                  <div className={`flex items-center justify-between px-5 py-3 ${profitable ? "bg-emerald-50/60" : "bg-rose-50/60"}`}>
                     <div className="flex items-center gap-2 font-bold text-slate-800">
                       <Scale className="h-4 w-4 text-amber-500" />
-                      {language === "ar" ? "تحليل الربحية — هذه الفترة" : "Profitability — this period"}
+                      {isAr ? "تحليل الربحية — هذه الفترة" : "Analyse rentabilité — cette période"}
                     </div>
                     <span className={`rounded-full px-3 py-1 text-sm font-black ${profitable ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>
-                      {language === "ar" ? "هامش" : "margin"} {margin}%
+                      {margin}% {isAr ? "هامش" : "marge"}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 divide-x divide-y divide-slate-100 sm:grid-cols-4 rtl:divide-x-reverse">
+                  <div className="grid grid-cols-3 divide-x divide-slate-100 bg-white rtl:divide-x-reverse">
                     <div className="px-5 py-4">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{language === "ar" ? "الإيرادات" : "Revenue"}</div>
-                      <div className="text-lg font-black text-slate-800">{formatCurrency(Math.round(data.revenueTotal), language)}</div>
-                      <div className="mt-0.5 text-[10px] text-slate-400">{language === "ar" ? "اليوم:" : "today:"} {formatCurrency(Math.round(data.revenueToday), language)}</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{isAr ? "الإيرادات" : "Revenus"}</div>
+                      <div className="text-xl font-black text-slate-800">{formatCurrency(Math.round(data.revenueTotal), language)}</div>
+                      <div className="mt-0.5 text-[10px] text-slate-400">{isAr ? "اليوم:" : "Auj.:"} {formatCurrency(Math.round(data.revenueToday), language)}</div>
                     </div>
                     <div className="px-5 py-4">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{language === "ar" ? "تكلفة البضاعة" : "COGS"}</div>
-                      <div className="text-lg font-black text-rose-600">−{formatCurrency(Math.round(cogs), language)}</div>
-                      <div className="mt-0.5 text-[10px] text-slate-400">{language === "ar" ? "سعر شراء ما تم بيعه" : "purchase cost sold"}</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{isAr ? "تكلفة البضاعة" : "Coût marchandises"}</div>
+                      <div className="text-xl font-black text-rose-600">−{formatCurrency(Math.round(cogs), language)}</div>
+                      <div className="mt-0.5 text-[10px] text-slate-400">{isAr ? "سعر شراء المنتجات المباعة" : "Prix d'achat des produits vendus"}</div>
                     </div>
                     <div className="px-5 py-4">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{language === "ar" ? "الربح الإجمالي" : "Gross Profit"}</div>
-                      <div className="text-lg font-black text-emerald-600">+{formatCurrency(Math.round(pt), language)}</div>
-                      <div className="mt-0.5 text-[10px] text-slate-400">{language === "ar" ? "اليوم:" : "today:"} {formatCurrency(Math.round(data.profitToday ?? 0), language)}</div>
-                    </div>
-                    <div className="px-5 py-4">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{language === "ar" ? "هامش الربح" : "Gross Margin"}</div>
-                      <div className="text-lg font-black text-emerald-700">{margin}%</div>
-                      <div className="mt-0.5 text-[10px] text-slate-400">{language === "ar" ? "لكل 100 دج ربح" : "profit per 100 revenue"} {Math.round(margin)} {language === "ar" ? "دج" : "DZD"}</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{isAr ? "الربح الإجمالي" : "Bénéfice brut"}</div>
+                      <div className={`text-xl font-black ${profitable ? "text-emerald-600" : "text-rose-600"}`}>+{formatCurrency(Math.round(pt), language)}</div>
+                      <div className="mt-0.5 text-[10px] text-slate-400">{isAr ? "اليوم:" : "Auj.:"} {formatCurrency(Math.round(data.profitToday ?? 0), language)}</div>
                     </div>
                   </div>
-                  {/* Revenue flow bar */}
-                  <div className="border-t border-slate-100 px-5 py-2.5">
+                  <div className="border-t border-slate-100 px-5 py-3">
                     <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100">
-                      {cogs > 0 && <div className="bg-rose-400" style={{ width: `${data.revenueTotal > 0 ? Math.min(98, Math.round((cogs / data.revenueTotal) * 100)) : 0}%` }} />}
-                      {pt > 0 && <div className="bg-emerald-500" style={{ width: `${data.revenueTotal > 0 ? Math.min(98, Math.round((pt / data.revenueTotal) * 100)) : 0}%` }} />}
+                      {cogs > 0 && <div className="bg-rose-400 transition-all" style={{ width: `${Math.min(98, Math.round((cogs / Math.max(data.revenueTotal, 1)) * 100))}%` }} />}
+                      {pt > 0 && <div className="bg-emerald-500 transition-all" style={{ width: `${Math.min(98, Math.round((pt / Math.max(data.revenueTotal, 1)) * 100))}%` }} />}
                     </div>
-                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] text-slate-400">
-                      <span className="flex items-center gap-1"><span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-400" />{language === "ar" ? "تكلفة" : "COGS"}: {formatCurrency(Math.round(cogs), language)}</span>
-                      <span className="flex items-center gap-1 font-semibold text-emerald-600"><span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />{language === "ar" ? "ربح" : "Profit"}: +{formatCurrency(Math.round(pt), language)}</span>
+                    <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[9px]">
+                      <span className="flex items-center gap-1 text-rose-500"><span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-400" />{isAr ? "تكلفة" : "Coût"}: {formatCurrency(Math.round(cogs), language)}</span>
+                      <span className="flex items-center gap-1 font-bold text-emerald-600"><span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />{isAr ? "ربح" : "Profit"}: +{formatCurrency(Math.round(pt), language)}</span>
                     </div>
                   </div>
                 </div>
               );
             })()}
 
-            {/* ── KPI CARDS ── */}
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                { icon: Users, label: translate(language, "analyticsVisitors"), value: data.totalVisitors.toLocaleString(), sub: `${data.todayVisitors} ${language === "ar" ? "اليوم" : "today"}`, color: "bg-sky-100 text-sky-600" },
-                { icon: BarChart3, label: translate(language, "analyticsProductViews"), value: data.productViews.toLocaleString(), sub: "", color: "bg-indigo-100 text-indigo-600" },
-                { icon: BarChart3, label: translate(language, "analyticsOrders"), value: data.ordersCount.toLocaleString(), sub: `${data.lastHourOrders} ${language === "ar" ? "آخر ساعة" : "last hour"}`, color: "bg-amber-100 text-amber-600" },
-                { icon: Wallet, label: translate(language, "analyticsRevenue"), value: formatCurrency(data.revenueTotal, language), sub: `${formatCurrency(data.revenueToday, language)} ${language === "ar" ? "اليوم" : "today"}`, color: "bg-emerald-100 text-emerald-600" },
-              ].map(({ icon: Icon, label, value, sub, color }) => (
-                <div key={label} className="stat-card flex items-start gap-4">
-                  <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${color}`}>
-                    <Icon className="h-5 w-5" />
+            {/* ── CHARTS ── */}
+            <div className="grid gap-4 xl:grid-cols-2">
+              {/* Sales by day */}
+              <div className="surface-card overflow-hidden p-0">
+                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+                  <div className="flex items-center gap-2 font-bold text-slate-800">
+                    <TrendingUp className="h-4 w-4 text-emerald-500" />
+                    {translate(language, "analyticsSalesByDay")}
                   </div>
-                  <div>
-                    <div className="text-xs text-slate-500">{label}</div>
-                    <div className="mt-0.5 text-xl font-bold text-slate-950">{value}</div>
-                    {sub && <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>}
+                  <div className="flex items-center gap-3 text-[9px] text-slate-400">
+                    <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded bg-emerald-200" />{isAr ? "إيرادات" : "Revenus"}</span>
+                    <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded bg-emerald-500" />{isAr ? "ربح" : "Profit"}</span>
                   </div>
                 </div>
-              ))}
+                <div className="px-5 pb-4 pt-4">
+                  {data.salesByDay.every((d) => d.revenue === 0) ? (
+                    <p className="py-8 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
+                  ) : (() => {
+                    const maxRev = Math.max(...data.salesByDay.map(d => d.revenue), 1);
+                    const totalRev = data.salesByDay.reduce((s, d) => s + d.revenue, 0);
+                    const best = data.salesByDay.reduce((a, b) => b.revenue > a.revenue ? b : a, data.salesByDay[0]);
+                    return (
+                      <>
+                        <div className="flex items-end gap-1 h-36">
+                          {data.salesByDay.map((d, di) => {
+                            const revH = Math.max(4, Math.round((d.revenue / maxRev) * 100));
+                            const profH = d.profit && d.revenue > 0 ? Math.max(2, Math.round((d.profit / maxRev) * 100)) : 0;
+                            const isLast = di === data.salesByDay.length - 1;
+                            const isBest = d.date === best?.date && d.revenue > 0;
+                            return (
+                              <div key={d.date} className="group relative flex flex-1 flex-col items-center" title={`${d.date.slice(5)}: ${formatCurrency(d.revenue, language)}`}>
+                                {isBest && <div className="mb-0.5 text-[9px] font-black text-amber-500">★</div>}
+                                <div className="relative w-full" style={{ height: "88%" }}>
+                                  <div className={`absolute bottom-0 w-full rounded-t transition-all ${isLast ? "bg-indigo-200" : "bg-emerald-100"}`} style={{ height: `${revH}%` }} />
+                                  {profH > 0 && <div className={`absolute bottom-0 rounded-t transition-all ${isLast ? "bg-indigo-500" : "bg-emerald-500"}`} style={{ height: `${profH}%`, width: "55%", left: "22.5%" }} />}
+                                </div>
+                                <span className="mt-0.5 truncate text-center text-[9px] text-slate-400">{d.date.slice(5)}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500">
+                          <span>{isAr ? "الإجمالي:" : "Total:"} <strong className="text-slate-900">{formatCurrency(Math.round(totalRev), language)}</strong></span>
+                          {best?.revenue > 0 && <span>{isAr ? "أفضل يوم:" : "Meilleur jour:"} <strong className="text-emerald-700">{best.date.slice(5)}</strong></span>}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              {/* Visitors by day */}
+              <div className="surface-card overflow-hidden p-0">
+                <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 font-bold text-slate-800">
+                  <Users className="h-4 w-4 text-sky-500" />
+                  {translate(language, "analyticsVisitorsByDay")}
+                </div>
+                <div className="px-5 pb-4 pt-4">
+                  {data.visitorsByDay.every((d) => d.count === 0) ? (
+                    <p className="py-8 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
+                  ) : (() => {
+                    const max = Math.max(...data.visitorsByDay.map(d => d.count), 1);
+                    const total = data.visitorsByDay.reduce((s, d) => s + d.count, 0);
+                    return (
+                      <>
+                        <div className="flex items-end gap-1 h-36">
+                          {data.visitorsByDay.map((d, di) => {
+                            const h = Math.max(4, Math.round((d.count / max) * 100));
+                            const isLast = di === data.visitorsByDay.length - 1;
+                            return (
+                              <div key={d.date} className="relative flex flex-1 flex-col items-center" title={`${d.date.slice(5)}: ${d.count}`}>
+                                <div className="relative w-full" style={{ height: "88%" }}>
+                                  <div className={`absolute bottom-0 w-full rounded-t transition-all ${isLast ? "bg-sky-400" : "bg-sky-200"}`} style={{ height: `${h}%` }} />
+                                </div>
+                                <span className="mt-0.5 truncate text-center text-[9px] text-slate-400">{d.date.slice(5)}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="mt-3 text-xs text-slate-500">
+                          {isAr ? "إجمالي الزوار:" : "Total visiteurs:"} <strong className="text-slate-900">{total.toLocaleString()}</strong>
+                          {" · "}{isAr ? "اليوم:" : "Auj.:"} <strong className="text-sky-700">{data.todayVisitors}</strong>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
             </div>
 
             {/* ── CONVERSION FUNNEL ── */}
             {data.funnel && data.funnel.some((f) => f.count > 0) && (
-              <Panel title={language === "ar" ? "مسار التحويل (Funnel)" : "Conversion Funnel"}>
-                <div className="space-y-2">
+              <div className="surface-card overflow-hidden p-0">
+                <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 font-bold text-slate-800">
+                  <TrendingUp className="h-4 w-4 text-violet-500" />
+                  {isAr ? "مسار التحويل — من الزيارة إلى الشراء" : "Entonnoir de conversion — de la visite à l'achat"}
+                </div>
+                <div className="space-y-2 px-5 py-5">
                   {data.funnel.filter((f) => f.count > 0).map((step, i, arr) => {
-                    const LABELS: Record<string, string> = {
-                      page_view: language === "ar" ? "1. زيارة الصفحة" : "1. Page Views",
-                      product_view: language === "ar" ? "2. مشاهدة المنتج" : "2. Product Views",
-                      add_to_cart: language === "ar" ? "3. إضافة للسلة" : "3. Add to Cart",
-                      checkout_start: language === "ar" ? "4. بدء الطلب" : "4. Checkout Start",
-                      order_submit: language === "ar" ? "5. إرسال الطلب" : "5. Order Submit",
-                      purchase: language === "ar" ? "6. شراء مكتمل" : "6. Purchase",
+                    const LABELS: Record<string, { ar: string; fr: string; icon: string }> = {
+                      page_view:      { ar: "زيارة الموقع",   fr: "Visites",          icon: "🌐" },
+                      product_view:   { ar: "مشاهدة المنتج",  fr: "Vues produit",      icon: "👁" },
+                      add_to_cart:    { ar: "إضافة للسلة",     fr: "Panier",            icon: "🛒" },
+                      checkout_start: { ar: "بدء الطلب",       fr: "Début commande",    icon: "📋" },
+                      order_submit:   { ar: "إرسال الطلب",     fr: "Envoi commande",    icon: "📤" },
+                      purchase:       { ar: "شراء مكتمل ✅",   fr: "Achat confirmé ✅", icon: "💳" },
                     };
+                    const lbl = LABELS[step.step];
                     const maxCount = arr[0]?.count ?? 1;
                     const pct = Math.round((step.count / maxCount) * 100);
-                    const dropFromPrev = i > 0 ? Math.round(((arr[i-1].count - step.count) / arr[i-1].count) * 100) : 0;
+                    const drop = i > 0 ? Math.round(((arr[i-1].count - step.count) / Math.max(arr[i-1].count, 1)) * 100) : 0;
+                    const barColor = pct > 60 ? "bg-emerald-500" : pct > 30 ? "bg-teal-500" : pct > 15 ? "bg-amber-400" : "bg-rose-400";
                     return (
                       <div key={step.step} className="flex items-center gap-3">
-                        <div className="w-36 shrink-0 text-sm text-slate-700">{LABELS[step.step] ?? step.step}</div>
-                        <div className="flex-1 overflow-hidden rounded-full bg-slate-100" style={{ height: 20 }}>
-                          <div className={`h-full rounded-full transition-all ${pct > 50 ? "bg-teal-500" : pct > 20 ? "bg-amber-400" : "bg-rose-400"}`} style={{ width: `${pct}%` }} />
+                        <span className="w-6 shrink-0 text-center text-lg leading-none">{lbl?.icon ?? "•"}</span>
+                        <span className="w-32 shrink-0 text-xs font-semibold text-slate-700">{isAr ? (lbl?.ar ?? step.step) : (lbl?.fr ?? step.step)}</span>
+                        <div className="flex-1 overflow-hidden rounded-full bg-slate-100" style={{ height: 22 }}>
+                          <div className={`h-full rounded-full flex items-center justify-end pe-2 transition-all ${barColor}`} style={{ width: `${Math.max(pct, 4)}%` }}>
+                            {pct > 18 && <span className="text-[10px] font-black text-white">{pct}%</span>}
+                          </div>
                         </div>
-                        <div className="w-16 shrink-0 text-right text-sm font-bold text-slate-700">{step.count.toLocaleString()}</div>
-                        {i > 0 && dropFromPrev > 0 && (
-                          <div className="w-14 shrink-0 text-right text-xs font-semibold text-rose-500">-{dropFromPrev}%</div>
-                        )}
+                        <span className="w-14 shrink-0 text-right text-sm font-black text-slate-800">{step.count.toLocaleString()}</span>
+                        {i > 0 && drop > 0 && <span className="w-12 shrink-0 text-right text-xs font-bold text-rose-500">−{drop}%</span>}
                       </div>
                     );
                   })}
                 </div>
-              </Panel>
+              </div>
             )}
 
-            {/* ── CHARTS ── */}
-            <div className="grid gap-5 xl:grid-cols-2">
-              <Panel title={translate(language, "analyticsVisitorsByDay")}>
-                {data.visitorsByDay.every((d) => d.count === 0) ? (
-                  <p className="py-6 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
-                ) : (
-                  <BarChart bars={data.visitorsByDay.map((d) => ({ label: d.date, value: d.count }))} color="bg-sky-400" formatTip={(v) => `${v} ${translate(language, "analyticsVisitors")}`} />
-                )}
-              </Panel>
-              <Panel title={translate(language, "analyticsSalesByDay")}>
-                {data.salesByDay.every((d) => d.revenue === 0) ? (
-                  <p className="py-6 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
-                ) : (() => {
-                  const maxRev = Math.max(...data.salesByDay.map(d => d.revenue), 1);
-                  return (
-                    <>
-                      <div className="flex h-40 items-end gap-1">
-                        {data.salesByDay.map((d) => {
-                          const revH = Math.max(4, Math.round((d.revenue / maxRev) * 100));
-                          const profH = d.profit && d.revenue > 0 ? Math.max(2, Math.round((d.profit / maxRev) * 100)) : 0;
-                          return (
-                            <div key={d.date} className="group relative flex flex-1 flex-col items-center gap-1" title={`${d.date.slice(5)}: rev ${formatCurrency(d.revenue, language)}${d.profit ? ` | profit ${formatCurrency(d.profit, language)}` : ""}`}>
-                              <div className="relative w-full" style={{ height: "90%" }}>
-                                <div className="absolute bottom-0 w-full rounded-t-sm bg-emerald-200 transition-all" style={{ height: `${revH}%` }} />
-                                {profH > 0 && <div className="absolute bottom-0 rounded-t-sm bg-emerald-500 transition-all" style={{ height: `${profH}%`, width: "55%", left: "22.5%" }} />}
-                              </div>
-                              <span className="truncate text-center text-[10px] text-slate-400">{d.date.slice(5)}</span>
+            {/* ── PRODUCT PERFORMANCE ── */}
+            {data.conversionByProduct && data.conversionByProduct.length > 0 && (
+              <div className="surface-card overflow-hidden p-0">
+                <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 font-bold text-slate-800">
+                  <Package className="h-4 w-4 text-slate-500" />
+                  {isAr ? "أداء المنتجات — مشاهدات → طلبات → تحويل" : "Performance produits — vues → commandes → conversion"}
+                </div>
+                {/* Table header */}
+                <div className="grid grid-cols-12 gap-2 border-b border-slate-50 px-5 py-2 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                  <div className="col-span-5">{isAr ? "المنتج" : "Produit"}</div>
+                  <div className="col-span-2 text-center">{isAr ? "مشاهدات" : "Vues"}</div>
+                  <div className="col-span-2 text-center">{isAr ? "طلبات" : "Cmds"}</div>
+                  <div className="col-span-2 text-center">{isAr ? "تحويل" : "Conv."}</div>
+                  <div className="col-span-1 text-center">{isAr ? "حالة" : "Status"}</div>
+                </div>
+                <div className="divide-y divide-slate-50">
+                  {data.conversionByProduct.map((p, idx) => {
+                    const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : null;
+                    const isHot = p.conversionRate >= 3;
+                    const isDead = p.conversionRate === 0 && p.views >= 15;
+                    const maxViews = Math.max(data.conversionByProduct[0]?.views ?? 1, 1);
+                    return (
+                      <div key={p.productId} className={`grid grid-cols-12 items-center gap-2 px-5 py-3 ${isDead ? "bg-rose-50/50" : isHot ? "bg-emerald-50/40" : ""}`}>
+                        <div className="col-span-5 flex items-center gap-2 min-w-0">
+                          {medal && <span className="text-base leading-none shrink-0">{medal}</span>}
+                          {!medal && <span className="w-5 shrink-0 text-center text-[11px] font-bold text-slate-400">{idx + 1}</span>}
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-semibold text-slate-800">{getLocalizedText(p.productName, language)}</div>
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${Math.max(3, Math.round((p.views / maxViews) * 100))}%` }} />
                             </div>
-                          );
-                        })}
-                      </div>
-                      <div className="mt-1 flex items-center gap-3 text-[9px] text-slate-400">
-                        <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded bg-emerald-200" />{language === "ar" ? "إيرادات" : "Revenue"}</span>
-                        <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded bg-emerald-500" />{language === "ar" ? "ربح" : "Profit"}</span>
-                      </div>
-                    </>
-                  );
-                })()}
-              </Panel>
-            </div>
-
-            {/* ── HOURLY HEATMAP + REVENUE BY WILAYA ── */}
-            <div className="grid gap-5 xl:grid-cols-2">
-              {data.ordersByHour && data.ordersByHour.some((v) => v > 0) && (
-                <Panel title={language === "ar" ? "توزيع الطلبات بالساعة" : "Orders by hour"}>
-                  <div className="flex h-24 items-end gap-0.5">
-                    {data.ordersByHour.map((count, h) => {
-                      const max = Math.max(...data.ordersByHour, 1);
-                      const pct = Math.max(6, Math.round((count / max) * 100));
-                      const isPeak = count === max && count > 0;
-                      return (
-                        <div key={h} className="group relative flex flex-1 flex-col items-center" title={`${h}:00 — ${count} orders`}>
-                          <div className={`w-full rounded-t transition-all ${isPeak ? "bg-amber-400" : "bg-slate-200 group-hover:bg-teal-300"}`} style={{ height: `${pct}%` }} />
-                          {h % 4 === 0 && <span className="mt-0.5 text-[9px] text-slate-400">{h}h</span>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {data.ordersByHour && (
-                    <div className="mt-2 text-xs text-slate-500">
-                      {language === "ar" ? "الساعة الذروة:" : "Peak hour:"} {data.ordersByHour.indexOf(Math.max(...data.ordersByHour))}:00 ({Math.max(...data.ordersByHour)} {language === "ar" ? "طلبات" : "orders"})
-                    </div>
-                  )}
-                </Panel>
-              )}
-
-              {data.revenueByWilaya && data.revenueByWilaya.length > 0 && (
-                <Panel title={language === "ar" ? "الإيرادات حسب الولاية" : "Revenue by wilaya"}>
-                  <div className="space-y-2">
-                    {data.revenueByWilaya.slice(0, 7).map((w, i) => {
-                      const max = data.revenueByWilaya[0].revenue;
-                      const pct = Math.round((w.revenue / max) * 100);
-                      return (
-                        <div key={i} className="flex items-center gap-2">
-                          <span className="w-28 shrink-0 truncate text-xs text-slate-600">{w.name}</span>
-                          <div className="flex-1 overflow-hidden rounded-full bg-slate-100" style={{ height: 10 }}>
-                            <div className="h-full rounded-full bg-teal-400 transition-all" style={{ width: `${pct}%` }} />
                           </div>
-                          <span className="w-24 shrink-0 text-right text-xs font-semibold text-slate-700">{formatCurrency(w.revenue, language)}</span>
-                          <span className="w-10 shrink-0 text-right text-[10px] text-slate-400">{w.orders}</span>
+                        </div>
+                        <div className="col-span-2 text-center text-sm font-semibold text-slate-600">{p.views}</div>
+                        <div className="col-span-2 text-center text-sm font-black text-slate-900">{p.orders}</div>
+                        <div className={`col-span-2 text-center text-sm font-black ${isHot ? "text-emerald-600" : p.conversionRate >= 1 ? "text-amber-600" : "text-slate-400"}`}>{p.conversionRate}%</div>
+                        <div className="col-span-1 text-center text-base">{isDead ? "⚠️" : isHot ? "🔥" : "—"}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* ── TOP PRODUCTS: VIEWED + SELLING ── */}
+            <div className="grid gap-4 xl:grid-cols-2">
+              <div className="surface-card overflow-hidden p-0">
+                <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 font-bold text-slate-800">
+                  <BarChart3 className="h-4 w-4 text-sky-500" />
+                  {translate(language, "analyticsMostViewed")}
+                </div>
+                {data.mostViewedProducts.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
+                ) : (
+                  <div className="divide-y divide-slate-50">
+                    {data.mostViewedProducts.map((item, idx) => {
+                      const max = Math.max(data.mostViewedProducts[0]?.count ?? 1, 1);
+                      const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : null;
+                      return (
+                        <div key={item.productId} className="flex items-center gap-3 px-5 py-3">
+                          <span className="w-6 shrink-0 text-center">{medal ?? <span className="text-xs font-bold text-slate-400">{idx + 1}</span>}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-medium text-slate-800">{getLocalizedText(item.productName, language)}</div>
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${Math.max(4, Math.round((item.count / max) * 100))}%` }} />
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-700">{item.count}</span>
                         </div>
                       );
                     })}
                   </div>
-                </Panel>
+                )}
+              </div>
+
+              <div className="surface-card overflow-hidden p-0">
+                <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 font-bold text-slate-800">
+                  <TrendingUp className="h-4 w-4 text-emerald-500" />
+                  {translate(language, "analyticsBestSelling")}
+                </div>
+                {data.bestSellingProducts.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
+                ) : (
+                  <div className="divide-y divide-slate-50">
+                    {data.bestSellingProducts.map((item, idx) => {
+                      const max = Math.max(data.bestSellingProducts[0]?.count ?? 1, 1);
+                      const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : null;
+                      return (
+                        <div key={item.productId} className="flex items-center gap-3 px-5 py-3">
+                          <span className="w-6 shrink-0 text-center">{medal ?? <span className="text-xs font-bold text-slate-400">{idx + 1}</span>}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-medium text-slate-800">{getLocalizedText(item.productName, language)}</div>
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${Math.max(4, Math.round((item.count / max) * 100))}%` }} />
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-0.5">
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">{item.count} {isAr ? "مبيعة" : "ventes"}</span>
+                            <span className="text-[10px] text-slate-400">{formatCurrency(item.revenue ?? 0, language)}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* ── WILAYA + HOURLY HEATMAP ── */}
+            <div className="grid gap-4 xl:grid-cols-2">
+              {data.revenueByWilaya && data.revenueByWilaya.length > 0 && (
+                <div className="surface-card overflow-hidden p-0">
+                  <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 font-bold text-slate-800">
+                    <MapPin className="h-4 w-4 text-teal-500" />
+                    {isAr ? "الإيرادات حسب الولاية" : "Revenus par wilaya"}
+                  </div>
+                  <div className="space-y-3 px-5 py-4">
+                    {data.revenueByWilaya.slice(0, 8).map((w, i) => {
+                      const max = Math.max(data.revenueByWilaya[0]?.revenue ?? 1, 1);
+                      const pct = Math.max(4, Math.round((w.revenue / max) * 100));
+                      const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : null;
+                      return (
+                        <div key={i} className="flex items-center gap-2.5">
+                          <span className="w-5 shrink-0 text-center">{medal ?? <span className="text-[11px] font-bold text-slate-400">{i + 1}</span>}</span>
+                          <span className="w-24 shrink-0 truncate text-xs font-semibold text-slate-700">{w.name}</span>
+                          <div className="flex-1 overflow-hidden rounded-full bg-slate-100" style={{ height: 12 }}>
+                            <div className="h-full rounded-full bg-gradient-to-r from-teal-400 to-teal-500 transition-all" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="w-24 shrink-0 text-right text-xs font-bold text-slate-800">{formatCurrency(Math.round(w.revenue), language)}</span>
+                          <span className="w-8 shrink-0 text-right text-[10px] text-slate-400">{w.orders}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {data.ordersByHour && data.ordersByHour.some((v) => v > 0) && (
+                <div className="surface-card overflow-hidden p-0">
+                  <div className="border-b border-slate-100 px-5 py-3.5">
+                    <div className="flex items-center gap-2 font-bold text-slate-800">
+                      <TrendingUp className="h-4 w-4 text-amber-500" />
+                      {isAr ? "نشاط الطلبات بالساعة" : "Activité commandes par heure"}
+                    </div>
+                    {(() => {
+                      const peak = data.ordersByHour.indexOf(Math.max(...data.ordersByHour));
+                      const peakCount = Math.max(...data.ordersByHour);
+                      return peakCount > 0 && (
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          {isAr ? "ساعة الذروة:" : "Pic:"} <strong className="text-amber-700">{peak}:00</strong> — {peakCount} {isAr ? "طلبات" : "commandes"}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                  <div className="px-5 py-4">
+                    <div className="flex items-end gap-0.5 h-24">
+                      {data.ordersByHour.map((count, h) => {
+                        const max = Math.max(...data.ordersByHour, 1);
+                        const pct = Math.max(4, Math.round((count / max) * 100));
+                        const isPeak = count === max && count > 0;
+                        const isDay = h >= 8 && h <= 22;
+                        return (
+                          <div key={h} className="group relative flex flex-1 flex-col items-center" title={`${h}:00 — ${count}`}>
+                            <div className={`w-full rounded-t transition-all ${isPeak ? "bg-amber-400" : isDay ? "bg-slate-300 group-hover:bg-teal-300" : "bg-slate-100"}`} style={{ height: `${pct}%` }} />
+                            {h % 6 === 0 && <span className="mt-0.5 text-[9px] text-slate-400">{h}h</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
 
-            {/* ── ORDERS BY STATUS ── */}
-            <Panel title={translate(language, "analyticsOrdersByStatus")}>
-              {Object.keys(data.ordersByStatus).length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
-              ) : (
-                <div className="flex flex-wrap gap-3">
+            {/* ── ORDER STATUS BREAKDOWN ── */}
+            {Object.keys(data.ordersByStatus).length > 0 && (
+              <div className="surface-card overflow-hidden p-0">
+                <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-3.5 font-bold text-slate-800">
+                  <ShoppingCart className="h-4 w-4 text-slate-500" />
+                  {translate(language, "analyticsOrdersByStatus")}
+                </div>
+                <div className="flex flex-wrap gap-3 px-5 py-4">
                   {Object.entries(data.ordersByStatus).map(([status, count]) => (
-                    <div key={status} className="flex items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2 text-sm">
-                      <span className={`h-2.5 w-2.5 rounded-full ${statusColors[status] ?? "bg-slate-400"}`} />
-                      <span className="font-medium text-slate-700">{status}</span>
-                      <span className="font-bold text-slate-950">{count}</span>
+                    <div key={status} className="flex items-center gap-2.5 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-sm">
+                      <span className={`h-2.5 w-2.5 rounded-full ${statusDot[status] ?? "bg-slate-400"}`} />
+                      <span className="text-sm font-semibold text-slate-700">{isAr ? (statusAr[status] ?? status) : status.replace(/_/g, " ")}</span>
+                      <span className="ms-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-black text-slate-800">{count}</span>
                     </div>
                   ))}
                 </div>
-              )}
-            </Panel>
-
-            {/* ── CONVERSION PER PRODUCT ── */}
-            {data.conversionByProduct && data.conversionByProduct.length > 0 && (
-              <Panel title={language === "ar" ? "معدل التحويل لكل منتج (مشاهدات → طلبات)" : "Conversion rate per product"}>
-                <div className="table-wrap">
-                  <table className="table-base">
-                    <thead>
-                      <tr>
-                        <th className="ps-4">{language === "ar" ? "المنتج" : "Product"}</th>
-                        <th>{language === "ar" ? "مشاهدات" : "Views"}</th>
-                        <th>{language === "ar" ? "طلبات" : "Orders"}</th>
-                        <th>{language === "ar" ? "معدل التحويل" : "Conv. rate"}</th>
-                        <th>{language === "ar" ? "التشخيص" : "Status"}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.conversionByProduct.map((p) => (
-                        <tr key={p.productId}>
-                          <td className="ps-4 text-sm text-slate-800">{getLocalizedText(p.productName, language)}</td>
-                          <td className="text-sm">{p.views}</td>
-                          <td className="text-sm font-semibold">{p.orders}</td>
-                          <td className="text-sm font-bold">
-                            <span className={p.conversionRate >= 3 ? "text-emerald-600" : p.conversionRate >= 1 ? "text-amber-600" : "text-rose-600"}>
-                              {p.conversionRate}%
-                            </span>
-                          </td>
-                          <td className="text-xs">
-                            {p.conversionRate === 0 && p.views >= 10
-                              ? <span className="text-rose-600">⚠️ {language === "ar" ? "مشاهد كثيراً — لا طلبات → راجع السعر أو الصور" : "Many views, 0 orders → check price/photos"}</span>
-                              : p.conversionRate >= 3
-                                ? <span className="text-emerald-600">✓ {language === "ar" ? "ممتاز" : "Excellent"}</span>
-                                : <span className="text-slate-400">{language === "ar" ? "طبيعي" : "Normal"}</span>}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
+              </div>
             )}
-
-            {/* ── PRODUCT TABLES ── */}
-            <div className="grid gap-5 xl:grid-cols-2">
-              <Panel title={translate(language, "analyticsMostViewed")}>
-                {data.mostViewedProducts.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {data.mostViewedProducts.map((item, index) => (
-                      <div key={item.productId} className="flex items-center gap-3 py-3">
-                        <span className="w-6 shrink-0 text-center text-sm font-bold text-slate-400">{index + 1}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm text-slate-800">{getLocalizedText(item.productName, language)}</span>
-                        <span className="shrink-0 rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-700">{item.count} {translate(language, "analyticsViews")}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Panel>
-
-              {/* Best selling products */}
-              <Panel title={translate(language, "analyticsBestSelling")}>
-                {data.bestSellingProducts.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-slate-400">{translate(language, "analyticsNoData")}</p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {data.bestSellingProducts.map((item, index) => (
-                      <div key={item.productId} className="flex items-center gap-3 py-3">
-                        <span className="w-6 shrink-0 text-center text-sm font-bold text-slate-400">
-                          {index + 1}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-sm text-slate-800">
-                          {getLocalizedText(item.productName, language)}
-                        </span>
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                            {item.count} {translate(language, "analyticsSales")}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {formatCurrency(item.revenue ?? 0, language)}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Panel>
-            </div>
           </>
         )}
       </div>
@@ -1808,37 +2137,107 @@ export function AdminDashboardPage() {
     ].filter((alert): alert is NonNullable<typeof alert> => alert !== null);
 
     const isAr = language === "ar";
+    const todayLabel = new Date().toLocaleDateString(isAr ? "ar-DZ" : "fr-DZ", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+
+    const SectionLabel = ({ icon, label }: { icon: React.ReactNode; label: string }) => (
+      <div className="flex items-center gap-2.5 pt-1">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">{icon}</span>
+        <span className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">{label}</span>
+        <div className="h-px flex-1 bg-slate-100" />
+      </div>
+    );
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-4">
+
+        {/* ── PAGE HEADER (dark hero) ── */}
+        <div className="relative overflow-hidden rounded-2xl bg-[linear-gradient(135deg,#0f172a_0%,#131c2e_60%,#1e293b_100%)] px-6 py-5 text-white shadow-lg">
+          {/* decorative blobs */}
+          <div className="pointer-events-none absolute -end-12 -top-12 h-48 w-48 rounded-full bg-teal-500/10" />
+          <div className="pointer-events-none absolute -bottom-8 start-1/3 h-32 w-32 rounded-full bg-indigo-500/10" />
+          <div className="relative flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-[0.22em] text-slate-400">{todayLabel}</div>
+              <h1 className="mt-1 text-2xl font-black leading-tight">
+                {isAr ? `مرحباً، ${adminSession?.user.name ?? ""}` : `Bienvenue, ${adminSession?.user.name ?? ""}`}
+              </h1>
+              <div className="mt-1 text-sm text-slate-400">{isAr ? "لوحة التحكم الرئيسية" : "Tableau de bord principal"}</div>
+            </div>
+            {/* Hero KPI strip */}
+            <div className="flex flex-wrap gap-2">
+              <div className="rounded-xl bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{isAr ? "اليوم" : "Auj."}</div>
+                <div className="text-2xl font-black text-teal-300">{stats.todayOrders}</div>
+                <div className="text-[10px] text-slate-400">{isAr ? "طلب" : "cmd"}</div>
+              </div>
+              {stats.todayRevenue > 0 && (
+                <div className="rounded-xl bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{isAr ? "إيرادات اليوم" : "Rev. auj."}</div>
+                  <div className="text-lg font-black text-emerald-300">{formatCurrency(stats.todayRevenue, language)}</div>
+                  <div className="text-[10px] text-slate-400">{isAr ? "دج" : "DZD"}</div>
+                </div>
+              )}
+              {stats.totalOrders > 0 && (
+                <div className="rounded-xl bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{isAr ? "إجمالي" : "Total"}</div>
+                  <div className="text-2xl font-black text-white">{stats.totalOrders}</div>
+                  <div className="text-[10px] text-slate-400">{isAr ? "طلب" : "cmd"}</div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
 
         {/* ── A. QUICK ACTIONS BAR ── */}
+        <SectionLabel icon={<Zap className="h-3.5 w-3.5" />} label={isAr ? "إجراءات سريعة" : "Actions rapides"} />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Link to="/gestion/products" className="flex flex-col items-center gap-2 rounded-2xl bg-gradient-to-br from-teal-500 to-teal-600 px-4 py-4 text-white shadow-md shadow-teal-100 transition hover:-translate-y-0.5 active:scale-95">
-            <Package className="h-7 w-7 opacity-90" />
-            <span className="text-center text-sm font-bold leading-tight">{isAr ? "إضافة منتج" : "Add Product"}</span>
+          <Link to="/gestion/products" className="group relative flex items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-br from-teal-500 to-teal-600 px-5 py-4 text-white shadow-md shadow-teal-100 transition hover:-translate-y-0.5 active:scale-[0.98]">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20">
+              <Package className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-black leading-tight">{isAr ? "إضافة منتج" : "Ajouter produit"}</div>
+              <div className="text-[10px] opacity-75">{isAr ? "منتج جديد" : "Nouveau"}</div>
+            </div>
           </Link>
-          <Link to="/gestion/orders" className="relative flex flex-col items-center gap-2 rounded-2xl bg-gradient-to-br from-sky-500 to-sky-600 px-4 py-4 text-white shadow-md shadow-sky-100 transition hover:-translate-y-0.5 active:scale-95">
+          <Link to="/gestion/orders" className="group relative flex items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-br from-sky-500 to-sky-600 px-5 py-4 text-white shadow-md shadow-sky-100 transition hover:-translate-y-0.5 active:scale-[0.98]">
             {orders.length > 0 && (
               <span className="absolute end-2 top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-black text-sky-700">
                 {orders.length > 99 ? "99+" : orders.length}
               </span>
             )}
-            <ShoppingCart className="h-7 w-7 opacity-90" />
-            <span className="text-center text-sm font-bold leading-tight">{isAr ? "الطلبات" : "Orders"}</span>
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20">
+              <ShoppingCart className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-black leading-tight">{isAr ? "الطلبات" : "Commandes"}</div>
+              <div className="text-[10px] opacity-75">{isAr ? "إدارة الطلبات" : "Gérer"}</div>
+            </div>
           </Link>
-          <Link to="/gestion/analytics" className="flex flex-col items-center gap-2 rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-600 px-4 py-4 text-white shadow-md shadow-indigo-100 transition hover:-translate-y-0.5 active:scale-95">
-            <BarChart3 className="h-7 w-7 opacity-90" />
-            <span className="text-center text-sm font-bold leading-tight">{isAr ? "الإحصائيات" : "Analytics"}</span>
+          <Link to="/gestion/analytics" className="group relative flex items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-600 px-5 py-4 text-white shadow-md shadow-indigo-100 transition hover:-translate-y-0.5 active:scale-[0.98]">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20">
+              <BarChart3 className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-black leading-tight">{isAr ? "الإحصائيات" : "Analytics"}</div>
+              <div className="text-[10px] opacity-75">{isAr ? "تحليلات" : "Données"}</div>
+            </div>
           </Link>
-          <Link to="/gestion/promo-codes" className="flex flex-col items-center gap-2 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 px-4 py-4 text-white shadow-md shadow-amber-100 transition hover:-translate-y-0.5 active:scale-95">
-            <TicketPercent className="h-7 w-7 opacity-90" />
-            <span className="text-center text-sm font-bold leading-tight">{isAr ? "كودات الخصم" : "Promo Codes"}</span>
+          <Link to="/gestion/promo-codes" className="group relative flex items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 px-5 py-4 text-white shadow-md shadow-amber-100 transition hover:-translate-y-0.5 active:scale-[0.98]">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20">
+              <TicketPercent className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-black leading-tight">{isAr ? "كودات الخصم" : "Promo Codes"}</div>
+              <div className="text-[10px] opacity-75">{isAr ? "إدارة العروض" : "Promotions"}</div>
+            </div>
           </Link>
         </div>
 
         {/* ── URGENT ALERTS ROW ── */}
         {(stats.abandonedOrders > 0 || stats.awaitingCallOrders > 0 || alerts.length > 0) && (
+          <>
+          <SectionLabel icon={<BellRing className="h-3.5 w-3.5" />} label={isAr ? "تنبيهات عاجلة" : "Alertes"} />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {/* Abandoned orders — most urgent */}
             {stats.abandonedOrders > 0 && (
@@ -1871,9 +2270,11 @@ export function AdminDashboardPage() {
               </Link>
             ))}
           </div>
+          </>
         )}
 
         {/* ── TODAY + TOTAL STATS ── */}
+        <SectionLabel icon={<BarChart3 className="h-3.5 w-3.5" />} label={isAr ? "إحصائيات" : "Statistiques"} />
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {/* Today */}
           <div className="stat-card border-2 border-teal-200 bg-gradient-to-br from-teal-50 to-white">
@@ -1932,6 +2333,7 @@ export function AdminDashboardPage() {
         </div>
 
         {/* ── B. BUSINESS HEALTH RIBBON ── */}
+        <SectionLabel icon={<TrendingUp className="h-3.5 w-3.5" />} label={isAr ? "صحة النشاط" : "Santé du business"} />
         {(() => {
           const aov = stats.deliveredOrders > 0 ? stats.revenue / stats.deliveredOrders : 0;
           const deliveryRate = stats.deliveryRate;
@@ -1985,6 +2387,7 @@ export function AdminDashboardPage() {
         })()}
 
         {/* ── C. MONTH COMPARISON ── */}
+        <SectionLabel icon={<Scale className="h-3.5 w-3.5" />} label={isAr ? "التقارير المالية" : "Rapports financiers"} />
         {(() => {
           const now = new Date();
           const monthNames = isAr
@@ -2233,6 +2636,71 @@ export function AdminDashboardPage() {
           );
         })()}
 
+        {/* ── PROFESSIONAL KPIs ── */}
+        {(() => {
+          const revenue = stats.revenue ?? 0;
+          const gross = stats.totalGrossProfit ?? 0;
+          const expenses = stats.totalExpenses ?? 0;
+          const aov = stats.deliveredOrders > 0 ? Math.round(revenue / stats.deliveredOrders) : 0;
+          const grossMargin = revenue > 0 ? Math.round((gross / revenue) * 100) : 0;
+          const netOp = gross - expenses;
+          const netMargin = revenue > 0 ? Math.round((netOp / revenue) * 100) : 0;
+          const monthGrossMargin = stats.monthRevenue > 0 && stats.monthProfit > 0 ? Math.round((stats.monthProfit / stats.monthRevenue) * 100) : 0;
+          const monthNet = stats.monthProfit - expenses; // rough: all expenses vs month profit
+          const monthVsLast = stats.lastMonthRevenue > 0 ? Math.round(((stats.monthRevenue - stats.lastMonthRevenue) / stats.lastMonthRevenue) * 100) : null;
+          const profitVsLast = stats.lastMonthProfit > 0 ? Math.round(((stats.monthProfit - stats.lastMonthProfit) / stats.lastMonthProfit) * 100) : null;
+          const kpis = [
+            {
+              label: isAr ? "هامش ربح الشهر" : "Month Gross Margin",
+              value: monthGrossMargin > 0 ? `${monthGrossMargin}%` : "—",
+              sub: isAr ? "ربح ÷ إيرادات الشهر" : "profit ÷ month revenue",
+              color: monthGrossMargin >= 20 ? "text-emerald-700" : monthGrossMargin > 0 ? "text-amber-700" : "text-slate-400",
+              bg: monthGrossMargin >= 20 ? "bg-emerald-50 border-emerald-200" : monthGrossMargin > 0 ? "bg-amber-50 border-amber-200" : "bg-slate-50 border-slate-200",
+              badge: profitVsLast != null ? { val: profitVsLast, label: isAr ? "vs الشهر الماضي" : "vs last month" } : null,
+            },
+            {
+              label: isAr ? "متوسط قيمة الطلب" : "Avg Order Value",
+              value: aov > 0 ? formatCurrency(aov, language) : "—",
+              sub: isAr ? `من ${stats.deliveredOrders} طلب مكتمل` : `from ${stats.deliveredOrders} delivered`,
+              color: "text-sky-700",
+              bg: "bg-sky-50 border-sky-200",
+              badge: null,
+            },
+            {
+              label: isAr ? "صافي الربح التشغيلي" : "Net Operating Profit",
+              value: gross > 0 ? (netOp >= 0 ? "+" : "") + formatCurrency(Math.round(netOp), language) : "—",
+              sub: isAr ? "ربح إجمالي − مصاريف" : "gross profit − all expenses",
+              color: netOp >= 0 ? "text-emerald-700" : "text-rose-700",
+              bg: netOp >= 0 ? "bg-emerald-50 border-emerald-200" : "bg-rose-50 border-rose-200",
+              badge: gross > 0 ? { val: netMargin, label: isAr ? "هامش صافي" : "net margin" } : null,
+            },
+            {
+              label: isAr ? "نمو الإيرادات" : "Revenue Growth",
+              value: monthVsLast != null ? `${monthVsLast >= 0 ? "+" : ""}${monthVsLast}%` : "—",
+              sub: isAr ? "هذا الشهر vs الماضي" : "this month vs last",
+              color: monthVsLast == null ? "text-slate-400" : monthVsLast >= 0 ? "text-emerald-700" : "text-rose-700",
+              bg: monthVsLast == null ? "bg-slate-50 border-slate-200" : monthVsLast >= 0 ? "bg-emerald-50 border-emerald-200" : "bg-rose-50 border-rose-200",
+              badge: null,
+            },
+          ];
+          return (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {kpis.map((k) => (
+                <div key={k.label} className={`rounded-2xl border px-4 py-3.5 ${k.bg}`}>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">{k.label}</div>
+                  <div className={`text-xl font-black ${k.color}`}>{k.value}</div>
+                  <div className="mt-0.5 text-[10px] text-slate-400">{k.sub}</div>
+                  {k.badge && (
+                    <div className={`mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${k.badge.val >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+                      {k.badge.val >= 0 ? "▲" : "▼"} {Math.abs(k.badge.val)}% {k.badge.label}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+
         {/* ── 6-MONTH PROFIT & REVENUE CHART ── */}
         {stats.monthlyRevenueSeries && stats.monthlyRevenueSeries.length > 0 && (() => {
           const series = stats.monthlyRevenueSeries;
@@ -2345,6 +2813,7 @@ export function AdminDashboardPage() {
         })()}
 
         {/* ── ORDERS PIPELINE ── */}
+        <SectionLabel icon={<ShoppingCart className="h-3.5 w-3.5" />} label={isAr ? "الطلبات" : "Commandes"} />
         {(() => {
           const isAr = language === "ar";
           const pipeline = [
@@ -2461,9 +2930,22 @@ export function AdminDashboardPage() {
               <div className="divide-y divide-slate-50">
                 {recentOrders.map(o => (
                   <div key={o._id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold text-slate-900 truncate">{o.customer.fullName}</div>
                       <div className="text-[11px] text-slate-400" dir="ltr">{o.orderNumber}</div>
+                      {o.items[0]?.productSlug && (
+                        <a
+                          href={`/products/${o.items[0].productSlug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-teal-600 hover:underline"
+                        >
+                          <ExternalLink className="h-2.5 w-2.5" />
+                          {getLocalizedText(o.items[0].productName, language)}
+                          {o.items.length > 1 && <span className="text-slate-400">+{o.items.length - 1}</span>}
+                        </a>
+                      )}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       <div className="text-sm font-bold text-slate-900">{formatCurrency(o.total, language)}</div>
@@ -3181,7 +3663,7 @@ export function AdminDashboardPage() {
   const renderProducts = () => (
     <div className="space-y-6">
       {(showAddProductForm || editingProductId) && (
-      <div id="product-add-form">
+      <div id="add-product-form-top">
       <Panel title={editingProductId ? translate(language, "adminEditingProduct") : translate(language, "adminProductCreate")} description={translate(language, "adminProductsTitle")}>
         {editingProductId ? (
           <div className="mb-4 flex items-center justify-between rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -3212,7 +3694,7 @@ export function AdminDashboardPage() {
             <input value={productForm.slug} onChange={(event) => setProductForm({ ...productForm, slug: event.target.value })} className="field-input w-full" placeholder={translate(language, "adminSlug")} />
             <p className="mt-1 text-xs leading-5 text-slate-500">{translate(language, "adminSlugHint")}</p>
           </div>
-          <select value={productForm.categoryId} onChange={(event) => setProductForm({ ...productForm, categoryId: event.target.value })} className="field-select">
+          <select value={productForm.categoryId} onChange={(event) => updateProductCategory(event.target.value)} className="field-select">
             <option value="">{translate(language, "adminCategory")}</option>
             {categories.map((category) => (
               <option key={category._id} value={category._id}>
@@ -3221,13 +3703,59 @@ export function AdminDashboardPage() {
             ))}
           </select>
           <select value={productForm.brandId} onChange={(event) => setProductForm({ ...productForm, brandId: event.target.value })} className="field-select">
-            <option value="">{translate(language, "adminBrand")}</option>
-            {brands.map((brand) => (
+            <option value="">{selectedProductCategoryKind === "software" ? (language === "ar" ? "الناشر / المزوّد" : "Editeur / fournisseur") : translate(language, "adminBrand")}</option>
+            {filteredProductBrands.map((brand) => (
               <option key={brand._id} value={brand._id}>
                 {brand.name}
               </option>
             ))}
+            {productForm.brandId && !filteredProductBrands.some((brand) => brand._id === productForm.brandId) ? (
+              brands.filter((brand) => brand._id === productForm.brandId).map((brand) => (
+                <option key={brand._id} value={brand._id}>
+                  {brand.name} {language === "ar" ? "(المختارة حالياً)" : "(current)"}
+                </option>
+              ))
+            ) : null}
           </select>
+
+          {productForm.categoryId ? (
+            <div className="md:col-span-2 xl:col-span-4 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <div className="text-sm font-black text-slate-900">
+                    {selectedProductCategoryKind === "software"
+                      ? (language === "ar" ? "وضع برامج التسيير" : "Mode logiciels")
+                      : (language === "ar" ? "فلترة الماركات حسب التصنيف" : "Category-aware brands")}
+                  </div>
+                  <p className="mt-1 text-xs font-semibold leading-6 text-slate-500">
+                    {selectedProductCategoryKind === "software"
+                      ? (language === "ar"
+                        ? "في هذا التصنيف لا نعرض Samsung و HP. اختر Editeur مثل Microsoft أو أنشئ اسم البرنامج/المزوّد."
+                        : "For software, hardware brands are hidden. Choose an editor/provider like Microsoft or create one.")
+                      : (language === "ar"
+                        ? "القائمة تعرض الماركات المناسبة لهذا التصنيف فقط لتقليل الأخطاء."
+                        : "The list only shows brands that fit the selected category.")}
+                  </p>
+                </div>
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                  <input
+                    value={quickProductBrandName}
+                    onChange={(event) => setQuickProductBrandName(event.target.value)}
+                    className="field-input h-11 min-w-0 sm:w-64"
+                    placeholder={selectedProductCategoryKind === "software" ? "Visa Store Logiciels / Odoo / Caisse" : (language === "ar" ? "ماركة غير موجودة" : "Missing brand")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void createQuickProductBrand()}
+                    disabled={quickProductBrandSaving}
+                    className="ghost-button h-11 shrink-0 px-4 text-xs"
+                  >
+                    {quickProductBrandSaving ? (language === "ar" ? "جار الإضافة..." : "Adding...") : (language === "ar" ? "+ إنشاء واختيار" : "+ Create & select")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           <div className="md:col-span-2 xl:col-span-4 space-y-2">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -3522,7 +4050,7 @@ export function AdminDashboardPage() {
                 onChange={(event) => setProductForm({ ...productForm, isFeatured: event.target.checked })}
                 className="h-4 w-4 rounded border-orange-300 accent-orange-500"
               />
-              🔥 {language === "ar" ? "عرض حار — يُظهر شارة وإطار مميّز مع تأثير متحرك على المنتج" : "Hot Deal — shows animated glow + ribbon on the product card"}
+              🔥 {language === "ar" ? "تمييز البطاقة — إطار وتوهج متحرك للمنتج" : "Featured card — animated glow on the product card"}
             </label>
             <label className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 cursor-pointer">
               <input
@@ -4481,7 +5009,7 @@ export function AdminDashboardPage() {
                     onSubmit={(e) => {
                       e.preventDefault();
                       const fd = new FormData(e.currentTarget);
-                      const qty = Number(fd.get("quantity") || 1);
+                      const qty = storeSaleQty;
                       const price = Number(storeSalePrice);
                       if (!price || price <= 0) { pushToast(language === "ar" ? "أدخل السعر" : "Enter price", "error"); return; }
                       const selectedProduct = products.find((p) => p._id === storeSaleProductId);
@@ -4499,6 +5027,7 @@ export function AdminDashboardPage() {
                           setStoreSales((prev) => [doc, ...prev]);
                           setStoreSaleProductId("");
                           setStoreSalePrice("");
+                          setStoreSaleQty(1);
                           (e.target as HTMLFormElement).reset();
                           pushToast(language === "ar" ? "تمت الإضافة ✓" : "Added ✓", "success");
                         })
@@ -4535,35 +5064,71 @@ export function AdminDashboardPage() {
                         name="quantity"
                         type="number"
                         min="1"
-                        defaultValue="1"
+                        value={storeSaleQty}
+                        onChange={(e) => setStoreSaleQty(Math.max(1, Number(e.target.value) || 1))}
                         placeholder={language === "ar" ? "الكمية" : "Qty"}
                         className="field-input w-24 shrink-0"
                       />
                     </div>
 
-                    {/* Selected product preview */}
+                    {/* Selected product preview + live profit calculator */}
                     {storeSaleProductId && (() => {
                       const p = products.find((x) => x._id === storeSaleProductId);
                       if (!p) return null;
+                      const cost = p.purchasePrice ?? null;
+                      const sp = Number(storeSalePrice) || 0;
+                      const unitProfit = cost != null && sp > 0 ? sp - cost : null;
+                      const totalProfit = unitProfit != null ? unitProfit * storeSaleQty : null;
+                      const margin = unitProfit != null && sp > 0 ? Math.round((unitProfit / sp) * 100) : null;
+                      const isProfitable = unitProfit == null || unitProfit >= 0;
                       return (
-                        <div className="flex items-center gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3">
-                          {p.images?.[0] && <img src={p.images[0]} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-teal-100" />}
-                          <div className="flex-1 min-w-0">
-                            <div className="font-bold text-slate-800 truncate">{getLocalizedText(p.name, language)}</div>
-                            <div className="text-xs text-slate-500">{language === "ar" ? `مخزون: ${p.stock}` : `Stock: ${p.stock}`}</div>
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3">
+                            {p.images?.[0] && <img src={p.images[0]} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-teal-100" />}
+                            <div className="flex-1 min-w-0">
+                              <div className="font-bold text-slate-800 truncate">{getLocalizedText(p.name, language)}</div>
+                              <div className="flex flex-wrap gap-x-3 text-xs text-slate-500">
+                                <span>{language === "ar" ? `مخزون: ${p.stock}` : `Stock: ${p.stock}`}</span>
+                                {cost != null && <span className="text-slate-400">{language === "ar" ? `التكلفة: ${formatCurrency(cost, language)}` : `Cost: ${formatCurrency(cost, language)}`}</span>}
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-end">
+                              <div className="text-[10px] font-semibold uppercase text-slate-400">{language === "ar" ? "سعر البيع" : "Sale price"}</div>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={storeSalePrice}
+                                onChange={(e) => setStoreSalePrice(e.target.value)}
+                                className="mt-0.5 w-32 rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-right font-black text-teal-800 outline-none focus:ring-2 focus:ring-teal-400"
+                                required
+                              />
+                            </div>
                           </div>
-                          <div className="shrink-0 text-end">
-                            <div className="text-[10px] font-semibold uppercase text-slate-400">{language === "ar" ? "سعر البيع" : "Sale price"}</div>
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={storeSalePrice}
-                              onChange={(e) => setStoreSalePrice(e.target.value)}
-                              className="mt-0.5 w-32 rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-right font-black text-teal-800 outline-none focus:ring-2 focus:ring-teal-400"
-                              required
-                            />
-                          </div>
+                          {/* Live profit preview */}
+                          {cost != null && sp > 0 && (
+                            <div className={`grid grid-cols-3 gap-2 rounded-2xl border px-4 py-3 text-center text-xs ${isProfitable ? "border-emerald-200 bg-emerald-50" : "border-rose-200 bg-rose-50"}`}>
+                              <div>
+                                <div className="font-semibold text-slate-500">{language === "ar" ? "التكلفة / وحدة" : "Cost/unit"}</div>
+                                <div className="mt-0.5 font-black text-slate-700">{formatCurrency(cost, language)}</div>
+                              </div>
+                              <div>
+                                <div className="font-semibold text-slate-500">{language === "ar" ? `الربح × ${storeSaleQty}` : `Profit × ${storeSaleQty}`}</div>
+                                <div className={`mt-0.5 font-black ${isProfitable ? "text-emerald-700" : "text-rose-700"}`}>
+                                  {totalProfit != null ? (totalProfit >= 0 ? "+" : "") + formatCurrency(totalProfit, language) : "—"}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="font-semibold text-slate-500">{language === "ar" ? "هامش الربح" : "Margin"}</div>
+                                <div className={`mt-0.5 font-black ${isProfitable ? "text-emerald-700" : "text-rose-700"}`}>
+                                  {margin != null ? `${margin}%` : "—"}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                          {cost == null && sp > 0 && (
+                            <p className="text-[11px] text-amber-600 text-center">{language === "ar" ? "⚠️ لم يُحدد سعر التكلفة لهذا المنتج — لن يُحسب الربح" : "⚠️ No cost price set for this product — profit won't be calculated"}</p>
+                          )}
                         </div>
                       );
                     })()}
@@ -5177,14 +5742,30 @@ export function AdminDashboardPage() {
                             {/* Products */}
                             <div className="mb-3 flex flex-wrap gap-2">
                               {order.items.map((item) => (
-                                <span
-                                  key={`${order._id}-${item.productId}-${item.variantId ?? item.variantLabel}`}
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm"
-                                >
-                                  {getLocalizedText(item.productName, language)}
-                                  {item.variantLabel ? <span className="text-slate-400">· {item.variantLabel}</span> : null}
-                                  <span className="ms-0.5 font-bold text-slate-950">×{item.quantity}</span>
-                                </span>
+                                item.productSlug ? (
+                                  <a
+                                    key={`${order._id}-${item.productId}-${item.variantId ?? item.variantLabel}`}
+                                    href={`/products/${item.productSlug}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-teal-300 hover:text-teal-700"
+                                  >
+                                    {getLocalizedText(item.productName, language)}
+                                    {item.variantLabel ? <span className="text-slate-400">· {item.variantLabel}</span> : null}
+                                    <span className="ms-0.5 font-bold text-slate-950">×{item.quantity}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 opacity-40" />
+                                  </a>
+                                ) : (
+                                  <span
+                                    key={`${order._id}-${item.productId}-${item.variantId ?? item.variantLabel}`}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm"
+                                  >
+                                    {getLocalizedText(item.productName, language)}
+                                    {item.variantLabel ? <span className="text-slate-400">· {item.variantLabel}</span> : null}
+                                    <span className="ms-0.5 font-bold text-slate-950">×{item.quantity}</span>
+                                  </span>
+                                )
                               ))}
                             </div>
 
@@ -5547,8 +6128,76 @@ export function AdminDashboardPage() {
                                   )}
                                 </div>
                                 <div className="mt-4 space-y-3">
-                                  {orderEditDraft.items.map((item, itemIndex) => (
+                                  {orderEditDraft.items.map((item, itemIndex) => {
+                                    const selectedProduct = products.find((product) => product._id === item.productId) ?? null;
+                                    const selectedVariant = selectedProduct?.variants.find((variant) => variant._id === item.variantId) ?? null;
+                                    const replacementOptions = selectedProduct && !orderReplacementProducts.some((product) => product._id === selectedProduct._id)
+                                      ? [selectedProduct, ...orderReplacementProducts]
+                                      : orderReplacementProducts;
+
+                                    return (
                                     <div key={`${item.variantId}-${itemIndex}`} className="rounded-2xl border border-slate-200 bg-white p-4">
+                                      <div className="mb-4 rounded-2xl border border-orange-100 bg-orange-50/70 p-3">
+                                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                          <div>
+                                            <div className="text-sm font-black text-slate-900">
+                                              {language === "ar" ? "تبديل المنتج داخل الطلب" : "Replace order product"}
+                                            </div>
+                                            <div className="text-xs font-semibold text-slate-500">
+                                              {language === "ar"
+                                                ? "اختر منتجاً آخر، ثم احفظ. السعر والمجموع والمخزون يتحدثون تلقائياً."
+                                                : "Pick another product, then save. Price, total, and stock update automatically."}
+                                            </div>
+                                          </div>
+                                          {selectedVariant ? (
+                                            <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-slate-600">
+                                              {language === "ar" ? "المخزون:" : "Stock:"} {selectedVariant.stock}
+                                            </span>
+                                          ) : null}
+                                          {orderEditDraft.items.length > 1 ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => removeOrderEditItem(itemIndex)}
+                                              className="rounded-full border border-rose-200 bg-white px-3 py-1 text-xs font-black text-rose-600 hover:bg-rose-50"
+                                            >
+                                              {language === "ar" ? "حذف السطر" : "Remove line"}
+                                            </button>
+                                          ) : null}
+                                        </div>
+                                        <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(180px,260px)_auto]">
+                                          <select
+                                            value={item.productId}
+                                            onChange={(e) => applyOrderItemProduct(itemIndex, e.target.value)}
+                                            className="field-select min-w-0"
+                                          >
+                                            {replacementOptions.map((product) => (
+                                              <option key={product._id} value={product._id}>
+                                                {getLocalizedText(product.name, language)} - {formatCurrency(product.discountPrice ?? product.basePrice, language)}
+                                              </option>
+                                            ))}
+                                          </select>
+                                          <select
+                                            value={item.variantId}
+                                            onChange={(e) => selectedProduct ? applyOrderItemProduct(itemIndex, selectedProduct._id, e.target.value) : undefined}
+                                            disabled={!selectedProduct}
+                                            className="field-select min-w-0"
+                                          >
+                                            {selectedProduct?.variants.map((variant) => (
+                                              <option key={variant._id} value={variant._id} disabled={variant.stock <= 0 && variant._id !== item.variantId}>
+                                                {getOrderVariantOptionLabel(variant)}
+                                              </option>
+                                            ))}
+                                          </select>
+                                          <button
+                                            type="button"
+                                            disabled={!selectedProduct}
+                                            onClick={() => selectedProduct ? applyOrderItemProduct(itemIndex, selectedProduct._id, item.variantId) : undefined}
+                                            className="rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-black text-orange-700 hover:bg-orange-100 disabled:opacity-50"
+                                          >
+                                            {language === "ar" ? "رجّع السعر" : "Reset price"}
+                                          </button>
+                                        </div>
+                                      </div>
                                       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                                         <input
                                           value={item.productName.ar}
@@ -5615,7 +6264,15 @@ export function AdminDashboardPage() {
                                         </div>
                                       </div>
                                     </div>
-                                  ))}
+                                    );
+                                  })}
+                                  <button
+                                    type="button"
+                                    onClick={addOrderEditItem}
+                                    className="rounded-full border border-dashed border-orange-300 bg-white px-4 py-2 text-sm font-black text-orange-700 hover:bg-orange-50"
+                                  >
+                                    {language === "ar" ? "+ إضافة منتج للطلب" : "+ Add product to order"}
+                                  </button>
                                 </div>
                                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                                   <div className="text-sm font-semibold text-slate-700">
@@ -7377,46 +8034,110 @@ export function AdminDashboardPage() {
               <input name="notes" placeholder={isAr ? "ملاحظات (اختياري)" : "Notes (optional)"} className="field-input md:col-span-3" />
               <button type="submit" className="primary-button">{isAr ? "إضافة مصروف" : "Add Expense"}</button>
             </form>
-            <div className="overflow-x-auto rounded-2xl border border-slate-100">
-              <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-400">
-                  <tr>
-                    <th className="px-4 py-3 text-start">{isAr ? "التصنيف" : "Category"}</th>
-                    <th className="px-4 py-3 text-start">{isAr ? "الوصف" : "Description"}</th>
-                    <th className="px-4 py-3 text-start">{isAr ? "المبلغ" : "Amount"}</th>
-                    <th className="px-4 py-3 text-start">{isAr ? "التاريخ" : "Date"}</th>
-                    <th className="px-4 py-3"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {expenses.length === 0 && (
-                    <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">{isAr ? "لا توجد مصاريف مسجلة" : "No expenses recorded"}</td></tr>
-                  )}
-                  {expenses.map((exp) => (
-                    <tr key={exp._id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3"><span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">{expenseCategoryLabel[exp.category]}</span></td>
-                      <td className="px-4 py-3 font-medium text-slate-700">{exp.description}</td>
-                      <td className="px-4 py-3 font-bold text-rose-600">{formatCurrency(exp.amount, language)}</td>
-                      <td className="px-4 py-3 text-slate-500 text-xs">{new Date(exp.date).toLocaleDateString("ar-DZ")}</td>
-                      <td className="px-4 py-3">
-                        <button onClick={() => void adminService.deleteExpense(token, exp._id).then(() => setExpenses((prev) => prev.filter((e) => e._id !== exp._id))).catch(() => undefined)} className="text-xs text-rose-500 hover:text-rose-700">
-                          {isAr ? "حذف" : "Delete"}
-                        </button>
-                      </td>
-                    </tr>
+            {/* Monthly expense mini-chart (last 6 months) */}
+            {expenses.length > 0 && (() => {
+              const monthlyTotals: { label: string; key: string; total: number; byCategory: Record<string, number> }[] = [];
+              for (let i = 5; i >= 0; i--) {
+                const d = new Date(); d.setDate(1); d.setHours(0,0,0,0); d.setMonth(d.getMonth() - i);
+                const end = new Date(d); end.setMonth(end.getMonth() + 1);
+                const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+                const label = d.toLocaleDateString(isAr ? "ar-DZ" : "fr-DZ", { month: "short", year: "2-digit" });
+                const slice = expenses.filter((e) => { const ed = new Date(e.date); return ed >= d && ed < end; });
+                const byCategory: Record<string, number> = {};
+                slice.forEach((e) => { byCategory[e.category] = (byCategory[e.category] ?? 0) + e.amount; });
+                monthlyTotals.push({ label, key, total: slice.reduce((s, e) => s + e.amount, 0), byCategory });
+              }
+              const maxMonthly = Math.max(...monthlyTotals.map((m) => m.total), 1);
+              const catColors: Record<string, string> = { ADVERTISING:"bg-violet-400", SHIPPING:"bg-sky-400", RENT:"bg-amber-400", SALARY:"bg-blue-400", REPAIRS:"bg-orange-400", OTHER:"bg-slate-400" };
+              return (
+                <div className="rounded-2xl border border-rose-100 bg-rose-50/40 p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="text-sm font-black text-slate-700">{isAr ? "المصاريف الشهرية — آخر 6 أشهر" : "Monthly expenses — last 6 months"}</span>
+                    <span className="text-xs font-bold text-rose-600">{isAr ? `الإجمالي: ${formatCurrency(totalExpenses, language)}` : `Total: ${formatCurrency(totalExpenses, language)}`}</span>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    {monthlyTotals.map((m) => {
+                      const h = m.total > 0 ? Math.max(8, Math.round((m.total / maxMonthly) * 80)) : 4;
+                      const isCurrentMonth = m.key === `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,"0")}`;
+                      return (
+                        <div key={m.key} className="flex flex-1 flex-col items-center gap-1">
+                          <div className="text-[9px] font-black text-rose-700">{m.total > 0 ? formatCurrency(m.total, language).replace("دج","").trim() : ""}</div>
+                          <div className={`w-full rounded-t-lg transition-all ${m.total > 0 ? "bg-rose-400" : "bg-slate-200"} ${isCurrentMonth ? "ring-2 ring-rose-600" : ""}`} style={{ height: `${h}px` }} title={m.total > 0 ? formatCurrency(m.total, language) : "0"} />
+                          <div className={`text-[9px] font-bold ${isCurrentMonth ? "text-rose-700" : "text-slate-400"}`}>{m.label}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {/* Category breakdown for current month */}
+                  {(() => {
+                    const cur = monthlyTotals[monthlyTotals.length - 1];
+                    if (!cur || cur.total === 0) return null;
+                    return (
+                      <div className="mt-3 border-t border-rose-100 pt-3">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">{isAr ? "هذا الشهر حسب الفئة" : "This month by category"}</div>
+                        <div className="space-y-1.5">
+                          {(Object.entries(cur.byCategory) as [string, number][]).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => (
+                            <div key={cat} className="flex items-center gap-2">
+                              <div className={`h-2 w-2 rounded-full shrink-0 ${catColors[cat] ?? "bg-slate-400"}`} />
+                              <span className="text-[11px] text-slate-600 flex-1">{expenseCategoryLabel[cat as keyof typeof expenseCategoryLabel]}</span>
+                              <span className="text-[11px] font-bold text-rose-700">{formatCurrency(amt, language)}</span>
+                              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
+                                <div className={`h-full rounded-full ${catColors[cat] ?? "bg-slate-400"}`} style={{ width: `${cur.total > 0 ? Math.round((amt / cur.total) * 100) : 0}%` }} />
+                              </div>
+                              <span className="text-[10px] text-slate-400 w-6 text-end">{cur.total > 0 ? Math.round((amt / cur.total) * 100) : 0}%</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              );
+            })()}
+
+            {/* Grouped-by-month expense list */}
+            {expenses.length === 0 ? (
+              <div className="rounded-2xl border border-slate-100 px-4 py-8 text-center text-slate-400">{isAr ? "لا توجد مصاريف مسجلة" : "No expenses recorded"}</div>
+            ) : (() => {
+              // Group by month key
+              const grouped = new Map<string, { label: string; total: number; items: typeof expenses }>();
+              [...expenses].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).forEach((e) => {
+                const d = new Date(e.date);
+                const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+                const label = d.toLocaleDateString(isAr ? "ar-DZ" : "fr-DZ", { month: "long", year: "numeric" });
+                const g = grouped.get(key) ?? { label, total: 0, items: [] };
+                g.total += e.amount;
+                g.items.push(e);
+                grouped.set(key, g);
+              });
+              return (
+                <div className="space-y-3">
+                  {[...grouped.entries()].map(([key, g]) => (
+                    <div key={key} className="overflow-hidden rounded-2xl border border-slate-100">
+                      <div className="flex items-center justify-between bg-slate-50 px-4 py-2.5">
+                        <span className="text-sm font-black text-slate-700">{g.label}</span>
+                        <span className="text-sm font-black text-rose-600">{formatCurrency(g.total, language)}</span>
+                      </div>
+                      <table className="min-w-full text-sm">
+                        <tbody className="divide-y divide-slate-50">
+                          {g.items.map((exp) => (
+                            <tr key={exp._id} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5"><span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">{expenseCategoryLabel[exp.category]}</span></td>
+                              <td className="px-4 py-2.5 font-medium text-slate-700">{exp.description}</td>
+                              <td className="px-4 py-2.5 font-bold text-rose-600 whitespace-nowrap">{formatCurrency(exp.amount, language)}</td>
+                              <td className="px-4 py-2.5 text-slate-400 text-xs whitespace-nowrap">{new Date(exp.date).toLocaleDateString(isAr ? "ar-DZ" : "fr-DZ", { day: "numeric", month: "short" })}</td>
+                              <td className="px-4 py-2.5">
+                                <button onClick={() => void adminService.deleteExpense(token, exp._id).then(() => setExpenses((prev) => prev.filter((e) => e._id !== exp._id))).catch(() => undefined)} className="text-xs text-rose-400 hover:text-rose-700">✕</button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   ))}
-                </tbody>
-                {expenses.length > 0 && (
-                  <tfoot>
-                    <tr className="bg-rose-50">
-                      <td colSpan={2} className="px-4 py-2 text-xs font-bold text-slate-500">{isAr ? "الإجمالي" : "Total"}</td>
-                      <td className="px-4 py-2 font-black text-rose-700">{formatCurrency(totalExpenses, language)}</td>
-                      <td colSpan={2}></td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -7979,59 +8700,231 @@ export function AdminDashboardPage() {
         </div>
       ) : null}
 
-      {showAiTemplate ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4" onClick={() => setShowAiTemplate(false)}>
-          <div className="w-full max-w-2xl rounded-3xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-              <h2 className="text-base font-bold text-slate-950">🤖 {language === "ar" ? "قالب الذكاء الاصطناعي لإضافة منتج PC" : "Template AI — Ajouter un PC"}</h2>
-              <button type="button" onClick={() => setShowAiTemplate(false)} className="ghost-button text-sm">✕</button>
-            </div>
-            <div className="px-6 py-4 space-y-3">
-              <p className="text-xs text-slate-500">{language === "ar" ? "انسخ هذا القالب وأرسله لأي ذكاء اصطناعي (ChatGPT, Claude, Gemini...) واستبدل المعلومات:" : "Copiez ce template, envoyez-le à un AI (ChatGPT, Claude...) et remplacez les infos :"}</p>
-              <div className="relative">
-                <pre className="rounded-xl bg-slate-950 p-4 text-xs text-emerald-300 overflow-x-auto leading-6 whitespace-pre-wrap select-all">{`أريد إضافة منتج PC/لابتوب على متجري. أعطني هذه المعلومات بالتنسيق التالي:
+      {showAiTemplate ? (() => {
+        const AI_PROMPT = selectedProductCategoryKind === "software" ? `أريد إضافة Logiciel / برنامج تسيير على متجري.
+اسم البرنامج أو الخدمة الخام: [مثال: Logiciel caisse fast food avec ticket cuisine, stock, rapports]
 
-اسم المنتج: [ضع اسم الجهاز هنا، مثال: HP EliteBook 840 G8]
+اقرأ المطلوب جيداً ثم استخرج البيانات كمنتج برنامج وليس كحاسوب.
+لا تكتب RAM أو CPU إلا إذا كانت فعلاً متطلبات تشغيل.
+ركز على: النشاط المناسب، الوظائف، طريقة التنصيب، الدعم، الترخيص، والسعر.
 
-الاسم بالعربية: [الاسم بالعربية]
-الاسم بالفرنسية: [Le nom en français]
-الاسم بالإنجليزية: [Name in English]
+أعطني الجواب بهذا التنسيق بالضبط، كل معلومة في سطرها الخاص:
 
-الوصف بالعربية: [وصف مختصر جذاب 2-3 جمل يشمل: المواصفات الرئيسية + لمن هو مناسب + أبرز ميزة]
-الوصف بالفرنسية: [Description courte 2-3 phrases: specs principales + pour qui + point fort]
-الوصف بالإنجليزية: [Short description 2-3 sentences: main specs + who it's for + key advantage]
+الاسم بالعربية: [اسم واضح للبيع بالعربية]
+الاسم بالفرنسية: [nom clair en français]
+الاسم بالإنجليزية: [clear English name]
+الفئة: [اختر الفئة المناسبة من الموقع: ${categories.map((category) => getLocalizedText(category.name, "ar")).join(" / ")}]
+الماركة: [اختر Microsoft إذا مناسب، أو اكتب اسم المزوّد/البرنامج: ${filteredProductBrands.map((brand) => brand.name).join(" / ")}]
+الوصف بالعربية: [جملة قصيرة تشرح فائدة البرنامج لصاحب النشاط]
+الوصف بالفرنسية: [description courte et claire]
+الوصف بالإنجليزية: [short clear description]
+نوع البرنامج: [Caisse / Stock / Restaurant / Fast Food / Gestion magasin / Autre]
+النشاط المناسب: [Fast Food / Restaurant / Magasin / Services]
+الوظائف: [tickets, stock, rapports, employés, livraison, tables...]
+طريقة التنصيب: [Local / Cloud / PC + mobile / لا أعرف]
+الدعم: [شرح ومتابعة / installation / formation]
+الترخيص: [Achat une fois / abonnement / غير محدد]
+مدة الاشتراك: [شهري / سنوي / دائم / فارغ إذا غير معروف]
+المتطلبات: [Windows / imprimante ticket / internet / فارغ إذا غير معروف]
+تمييز البطاقة: [نعم إذا يستحق الظهور كعرض أو حل مهم، غير ذلك لا]
+ملاحظة مهمة: [أي شرط أو نقص يجب أن ينتبه له الزبون، اتركها فارغة إذا لا توجد]`
+          : `أريد إضافة منتج PC/لابتوب على متجري.
+اسم المنتج الخام: [ضع العنوان أو المواصفات كما عندي، مثال: Acer Aspire 7750G i5-2450M Radeon HD 7670M 1GB 6GB RAM 500GB HDD 17.3]
 
-المواصفات:
-المعالج: [CPU: مثال Intel Core i5-1235U]
-الجيل: [مثال 12ᵉ Gen]
-الرام: [مثال 8 GB DDR4]
-التخزين: [مثال 256 GB SSD]
-الشاشة: [مثال 15.6 بوصة Full HD (1920×1080)]
-كرت الشاشة: [مثال Intel UHD Graphics / NVIDIA GeForce...]
-نظام التشغيل: [مثال Windows 11]
-البطارية: [Bonne / لاشة / ضعيفة — فقط إذا ذُكرت]
+اقرأ العنوان والمواصفات جيداً ثم استخرج البيانات بدون اختراع.
+إذا معلومة غير موجودة اتركها فارغة.
+لا تكتب "خفيف" أو "ضعيف" في الاستخدام، اكتب استعمالات واضحة ومطمئنة.
+إذا توجد مشكلة مثل batterie faible / lache / moyen / sans batterie / لا تشحن / عيب / كسر / خدش، ضعها في "ملاحظة مهمة" بوضوح.
 
---- معلومات إضافية للعرض ---
+أعطني الجواب بهذا التنسيق بالضبط، كل معلومة في سطرها الخاص:
 
-مناسب لـ: [قائمة 3-5 استخدامات: مثال الدراسة، العمل المكتبي، التصفح، يوتيوب، الألعاب الخفيفة...]
+الاسم بالعربية: [اسم واضح للبيع بالعربية]
+الاسم بالفرنسية: [nom clair en français]
+الاسم بالإنجليزية: [clear English name]
+الفئة: [اختر الفئة المناسبة من الموقع: ${categories.map((category) => getLocalizedText(category.name, "ar")).join(" / ")}]
+الماركة: [اختر الماركة من الموقع إذا موجودة: ${brands.map((brand) => brand.name).join(" / ")}]
+الوصف بالعربية: [جملة أو جملتان تشرح الجهاز وفائدته بدون مبالغة]
+الوصف بالفرنسية: [description courte et claire]
+الوصف بالإنجليزية: [short clear description]
+المعالج: [اكتب الموديل الكامل فقط، لا تكتب i5 أو i3 وحدها. مثال Intel Core i5-2450M أو Intel Core i3-3120M أو AMD Ryzen 5 3500U أو Intel Pentium N3700]
+المعالج المكافئ: [جملة قصيرة تساعد الزبون، مثال: أداء قريب من i5 قديم / أفضل من Pentium و Celeron / أداء قوي وسريع]
+الجيل: [مثال 3ᵉ Gen أو 5ᵉ Gen، اتركه فارغاً إذا غير معروف]
+الرام: [مثال 6 GB DDR3 أو 8 GB DDR4]
+التخزين: [مثال 500 GB HDD أو 256 GB SSD أو 128 GB SSD + 500 GB HDD]
+الشاشة: [مثال 17.3 بوصة HD+ أو 15.6 بوصة HD]
+كرت الشاشة: [مثال Intel HD 4000 أو NVIDIA GeForce 920M أو Radeon HD 7670M 1GB]
+نظام التشغيل: [مثال Windows 10 أو Windows 11، اتركه فارغاً إذا غير معروف]
+البطارية: [Bonne / Good / Faible / Moyen / Lache / لا تشحن، اتركها فارغة إذا غير مكتوبة]
+الحالة: [مثال مستعمل — 8/10، اتركها فارغة إذا غير مكتوبة]
+مناسب لـ: [الدراسة، العمل، التصفح، يوتيوب، أو التصميم إذا عنده كرت شاشة]
+تمييز البطاقة: [نعم إذا السعر قوي أو عليه تخفيض أو يستحق الدفع في البداية، غير ذلك لا]
+علامة أوروبية: [نعم إذا مكتوب Produit Européen / European / حاسوب أوروبي / وارد أوروبا، غير ذلك لا]
+ملاحظة مهمة: [أي مشكلة أو نقص يجب أن ينتبه له الزبون، اتركها فارغة إذا لا توجد]`;
 
-الأداء الأقصى: [جملة واحدة تصف حد الأداء: مثال "يشغّل ألعاب خفيفة مثل FIFA وMinecraft بسلاسة، لكن ليس للألعاب الثقيلة"]
+        const closeAiModal = () => {
+          setShowAiTemplate(false);
+          setAiStep(1);
+          setAiPaste("");
+        };
 
-مقارنة سريعة: [مثال "أقوى من Core i3 بنسبة 30%، وأبطأ من Core i7 بنسبة 20%"]
-المعالج المكافئ: [مثال "يعادل أداء Core i5-8265U" أو "أقل قوة من Ryzen 5 5500U"]`}</pre>
-                <button
-                  type="button"
-                  onClick={() => { void navigator.clipboard.writeText(`أريد إضافة منتج PC/لابتوب على متجري. أعطني هذه المعلومات بالتنسيق التالي:\n\nاسم المنتج: [ضع اسم الجهاز هنا]\n\nالاسم بالعربية:\nالاسم بالفرنسية:\nالاسم بالإنجليزية:\n\nالوصف بالعربية: [2-3 جمل: المواصفات + لمن هو + أبرز ميزة]\nالوصف بالفرنسية: [2-3 phrases: specs + pour qui + point fort]\nالوصف بالإنجليزية: [2-3 sentences: specs + who it's for + key advantage]\n\nالمواصفات:\nالمعالج:\nالجيل:\nالرام:\nالتخزين:\nالشاشة:\nكرت الشاشة:\nنظام التشغيل:\nالبطارية: [Bonne / لاشة / ضعيفة — فقط إذا ذُكرت]\n\n--- معلومات إضافية ---\n\nمناسب لـ: [3-5 استخدامات]\nالأداء الأقصى: [جملة واحدة]\nمقارنة سريعة: [مقارنة بـ i3/i5/i7]\nالمعالج المكافئ: [مثال "يعادل أداء Core i5-8265U"]`); pushToast(language === "ar" ? "تم النسخ!" : "Copié!", "success"); }}
-                  className="absolute top-3 end-3 rounded-lg bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-white/20 transition"
-                >
-                  {language === "ar" ? "نسخ" : "Copier"}
-                </button>
+        const fillFromAi = () => {
+          const lines = aiPaste.split("\n");
+          const get = (keys: string[]) => {
+            for (const line of lines) {
+              for (const k of keys) {
+                const escaped = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const m = line.trim().match(new RegExp(`^${escaped}\\s*[:：]\\s*(.+)`, "i"));
+                if (m?.[1]?.trim() && !m[1].includes("[قيمة]") && !m[1].startsWith("[")) return m[1].trim();
+              }
+            }
+            return "";
+          };
+
+          const nameAr = get(["الاسم بالعربية"]);
+          const nameFr = get(["الاسم بالفرنسية"]);
+          const nameEn = get(["الاسم بالإنجليزية"]);
+          const categoryName = get(["الفئة", "التصنيف", "Category"]);
+          const brandName = get(["الماركة", "العلامة", "Brand"]);
+          let descAr = get(["الوصف بالعربية"]);
+          const descFr = get(["الوصف بالفرنسية"]);
+          const descEn = get(["الوصف بالإنجليزية"]);
+          const manasib = get(["مناسب لـ"]);
+          const hotDeal = get(["تمييز البطاقة", "عرض حار", "Hot Deal", "Featured"]);
+          const europeanMark = get(["علامة أوروبية", "منتج أوروبي", "European", "EU Origin"]);
+          const importantNote = get(["ملاحظة مهمة", "تنبيه مهم"]);
+          if (manasib) descAr = descAr ? `${descAr}\nمناسب لـ: ${manasib}` : `مناسب لـ: ${manasib}`;
+
+          const normalizeChoice = (value: string) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\u0600-\u06ff]+/g, "");
+          const categoryNeedle = normalizeChoice(categoryName);
+          const brandNeedle = normalizeChoice(brandName || nameEn || nameFr || nameAr);
+          const matchedCategory = categoryNeedle
+            ? categories.find((category) => {
+              const haystack = normalizeChoice(`${category.slug} ${category.name.ar} ${category.name.fr} ${category.name.en}`);
+              return haystack.includes(categoryNeedle) || categoryNeedle.includes(haystack) || (/laptop|pc|ordinateur|حاسوب|لابتوب/i.test(categoryName) && /laptop|pc|ordinateur|حاسوب|لابتوب/i.test(`${category.slug} ${category.name.ar} ${category.name.fr} ${category.name.en}`));
+            })
+            : undefined;
+          const matchedBrand = brandNeedle
+            ? brands.find((brand) => {
+              const haystack = normalizeChoice(brand.name);
+              return haystack && (brandNeedle.includes(haystack) || haystack.includes(brandNeedle));
+            })
+            : undefined;
+
+          const specKeys = selectedProductCategoryKind === "software"
+            ? ["نوع البرنامج", "النشاط المناسب", "الوظائف", "طريقة التنصيب", "الدعم", "الترخيص", "مدة الاشتراك", "المتطلبات"]
+            : ["المعالج","المعالج المكافئ","الجيل","الرام","التخزين","الشاشة","كرت الشاشة","نظام التشغيل","البطارية","الحالة"];
+          const specs = specKeys.map((key) => ({ key, value: get([key]) })).filter((s) => s.value);
+          const isYes = (value: string) => /^(نعم|yes|oui|true|1)\b/i.test(value.trim());
+
+          if (!nameAr && !nameFr && specs.length === 0) {
+            pushToast("لم يتم العثور على معلومات — تأكد من تنسيق الجواب", "error");
+            return;
+          }
+
+          setProductForm((prev) => ({
+            ...prev,
+            ...(nameAr && { nameAr }),
+            ...(nameFr && { nameFr }),
+            ...(nameEn && { nameEn }),
+            ...(matchedCategory && { categoryId: matchedCategory._id }),
+            ...(matchedBrand && { brandId: matchedBrand._id }),
+            ...(descAr && { descriptionAr: descAr }),
+            ...(descFr && { descriptionFr: descFr }),
+            ...(descEn && { descriptionEn: descEn }),
+            ...(importantNote && { adminNote: importantNote }),
+            ...(hotDeal && { isFeatured: isYes(hotDeal) }),
+            ...(europeanMark && { isEuropean: isYes(europeanMark) }),
+            ...(specs.length > 0 && { specifications: [...specs, { key: "", value: "" }] }),
+          }));
+
+          closeAiModal();
+          pushToast("✅ تم ملء النموذج تلقائياً!", "success");
+          setTimeout(() => {
+            document.getElementById("add-product-form-top")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 350);
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3" onClick={closeAiModal}>
+            <div className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              {/* Header */}
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-base">🤖</span>
+                  <h2 className="text-sm font-bold text-slate-950">إضافة منتج بالذكاء الاصطناعي</h2>
+                </div>
+                <button type="button" onClick={closeAiModal} className="ghost-button text-sm">✕</button>
               </div>
-              <p className="text-xs text-slate-400">{language === "ar" ? "بعد ما تحصل على الجواب، انسخ المعلومات في الحقول يدوياً أو استخدم منشئ PC السريع. معلومات 'مناسب لـ' تظهر تلقائياً في صفحة المنتج كعلامات." : "Après la réponse, copiez les infos dans les champs ou utilisez le PC Builder. Les 'mناسب لـ' apparaissent comme tags sur la page produit."}</p>
+
+              {/* Step indicator */}
+              <div className="shrink-0 flex items-center gap-2 border-b border-slate-100 px-4 py-2">
+                {[
+                  { n: 1, label: "انسخ السؤال" },
+                  { n: 2, label: "الصق الجواب" },
+                ].map(({ n, label }) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setAiStep(n as 1 | 2)}
+                    className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${aiStep === n ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}
+                  >
+                    <span className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-extrabold ${aiStep === n ? "bg-white text-slate-950" : "bg-slate-300 text-slate-600"}`}>{n}</span>
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {aiStep === 1 ? (
+                  <div className="space-y-3 p-4">
+                    <p className="text-xs text-slate-500">انسخ هذا السؤال وأرسله لـ ChatGPT أو Claude — ثم ارجع للخطوة 2:</p>
+                    <div className="relative">
+                      <pre className="max-h-72 overflow-y-auto rounded-xl bg-slate-950 p-3 text-[11px] text-emerald-300 leading-[1.7] whitespace-pre-wrap break-words" dir="rtl">{AI_PROMPT}</pre>
+                      <button
+                        type="button"
+                        onClick={() => { void navigator.clipboard.writeText(AI_PROMPT); pushToast("تم النسخ!", "success"); }}
+                        className="absolute top-2.5 end-2.5 rounded-lg bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-white/20 transition"
+                      >
+                        نسخ
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAiStep(2)}
+                      className="w-full rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white transition hover:bg-teal-500"
+                    >
+                      حصلت على الجواب؟ ← الخطوة 2
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3 p-4">
+                    <p className="text-xs text-slate-500">الصق جواب AI هنا — النموذج سيملأ تلقائياً:</p>
+                    <textarea
+                      value={aiPaste}
+                      onChange={(e) => setAiPaste(e.target.value)}
+                      rows={12}
+                      dir="rtl"
+                      placeholder={"الاسم بالعربية: ...\nالاسم بالفرنسية: ...\nالمعالج: ...\n..."}
+                      className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-[12px] text-slate-800 leading-relaxed focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={!aiPaste.trim()}
+                      onClick={fillFromAi}
+                      className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white transition hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      ✅ ملء النموذج تلقائياً
+                    </button>
+                    <button type="button" onClick={() => setAiStep(1)} className="w-full rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50 transition">
+                      ← رجوع للخطوة 1
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      ) : null}
+        );
+      })() : null}
     </DashboardShell>
   );
 }
