@@ -1,4 +1,4 @@
-import { Banknote, BatteryCharging, Heart, Monitor, ShieldCheck, Star, Zap } from "lucide-react";
+import { Banknote, BatteryCharging, Flame, Heart, Monitor, ShieldCheck, Star, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useApp } from "@/hooks/useApp";
 import type { Locale, Product } from "@/types";
@@ -307,6 +307,7 @@ export function ProductCard({ product, language }: { product: Product; language:
   const soldOut = product.stock <= 0 || !!product.isSoldOut;
   const lowStock = !soldOut && product.stock > 0 && product.stock <= 5;
   const isFeatured = product.isFeatured && !soldOut;
+  const fireSale = hasDiscount && !soldOut;
 
   const laptopSpecs = extractLaptopSpecs(product);
   const modelTitle = compactModelName(product, brandName, laptopSpecs, language);
@@ -317,7 +318,9 @@ export function ProductCard({ product, language }: { product: Product; language:
 
   return (
     <article className={`group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border transition duration-200 hover:-translate-y-0.5 ${
-      isFeatured
+      fireSale
+        ? "fire-deal-card border-rose-300 bg-gradient-to-b from-rose-50 via-white to-orange-50 shadow-[0_12px_34px_rgba(244,63,94,0.16)] hover:border-rose-400 hover:shadow-[0_16px_42px_rgba(249,115,22,0.22)]"
+        : isFeatured
         ? "featured-glow border-orange-400 bg-gradient-to-b from-orange-50/80 via-white to-white"
         : "border-slate-200 bg-white shadow-sm hover:border-orange-200 hover:shadow-md"
     }`}>
@@ -328,13 +331,24 @@ export function ProductCard({ product, language }: { product: Product; language:
         className="flex flex-1 flex-col"
       >
         {/* Image */}
-        <div className={`relative aspect-[1.18/1] overflow-hidden p-1.5 ${isFeatured ? "featured-shimmer bg-gradient-to-br from-orange-50 via-white to-amber-50" : "bg-slate-50"}`}>
+        <div className={`relative aspect-[1.18/1] overflow-hidden p-1.5 ${fireSale ? "featured-shimmer fire-deal-media bg-gradient-to-br from-rose-50 via-orange-50 to-amber-50" : isFeatured ? "featured-shimmer bg-gradient-to-br from-orange-50 via-white to-amber-50" : "bg-slate-50"}`}>
           <img
             src={product.images[0]}
             alt={getLocalizedText(product.name, language)}
             loading="lazy"
             className={`h-full w-full object-contain transition duration-300 group-hover:scale-[1.02] ${soldOut ? "opacity-40 grayscale" : ""}`}
           />
+
+          {fireSale ? (
+            <div className="fire-deal-flames" aria-hidden="true">
+              <span className="fire-flame fire-flame-back" />
+              <span className="fire-flame fire-flame-left" />
+              <span className="fire-flame fire-flame-center" />
+              <span className="fire-flame fire-flame-right" />
+              <span className="fire-embers fire-embers-one" />
+              <span className="fire-embers fire-embers-two" />
+            </div>
+          ) : null}
 
           {/* Sold out overlay */}
           {soldOut ? (
@@ -345,10 +359,16 @@ export function ProductCard({ product, language }: { product: Product; language:
             </div>
           ) : null}
 
-          {!soldOut && (hasDiscount ? (
-            <span className="absolute start-2 top-2 rounded-full bg-orange-500 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
-              -{discountPercent}%
-            </span>
+          {!soldOut && (fireSale ? (
+            <div className="absolute inset-x-2 top-2 z-10 flex items-center justify-between rounded-xl bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400 px-2.5 py-1.5 text-white shadow-lg ring-1 ring-white/70">
+              <span className="inline-flex items-center gap-1 text-[11px] font-black">
+                <Flame className="h-3.5 w-3.5 fill-current" />
+                {language === "ar" ? "عرض ناري" : language === "fr" ? "Offre feu" : "Fire deal"}
+              </span>
+              <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black">
+                -{discountPercent}%
+              </span>
+            </div>
           ) : lowStock ? (
             <span className="absolute start-2 top-2 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
               {product.stock === 1 ? (language === "ar" ? "آخر قطعة" : "Last one") : `${product.stock} فقط`}
@@ -366,7 +386,7 @@ export function ProductCard({ product, language }: { product: Product; language:
             type="button"
             onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleWishlist(product._id); }}
             aria-label={translate(language, wishlisted ? "wishlistRemove" : "wishlistAdd")}
-            className={`absolute end-2 top-2 grid h-8 w-8 place-items-center rounded-full shadow-sm transition ${
+            className={`absolute end-2 ${fireSale ? "top-12" : "top-2"} grid h-8 w-8 place-items-center rounded-full shadow-sm transition ${
               wishlisted ? "bg-rose-500 text-white" : "bg-white/90 text-slate-500 hover:bg-white hover:text-rose-500"
             }`}
           >
@@ -384,6 +404,18 @@ export function ProductCard({ product, language }: { product: Product; language:
               </span>
             ) : null}
           </div>
+
+          {fireSale ? (
+            <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-gradient-to-r from-rose-50 to-orange-50 px-2 py-1.5 shadow-sm">
+              <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-700">
+                <Flame className="h-3.5 w-3.5 fill-current" />
+                {language === "ar" ? "عرض ناري" : language === "fr" ? "Offre feu" : "Fire deal"}
+              </span>
+              <span className="text-[10px] font-extrabold text-orange-700">
+                {language === "ar" ? "سعر مصفى" : language === "fr" ? "Prix liquide" : "Clearance price"}
+              </span>
+            </div>
+          ) : null}
 
           {/* Compact model name; full title stays on the detail page. */}
           <h3 className="line-clamp-1 min-h-5 text-sm font-black leading-5 text-slate-950 sm:text-[15px]">
@@ -476,8 +508,8 @@ export function ProductCard({ product, language }: { product: Product; language:
           <div className="flex-1" />
 
           {/* Price */}
-          <div className={`rounded-xl border px-3 py-2 ${soldOut ? "border-slate-200 bg-slate-50" : "border-orange-100 bg-orange-50/70"}`} dir="ltr">
-            <div className={`text-center text-xl font-black leading-none tracking-normal sm:text-[1.35rem] ${soldOut ? "text-slate-400" : "text-slate-950"}`}>
+          <div className={`rounded-xl border px-3 py-2 ${soldOut ? "border-slate-200 bg-slate-50" : fireSale ? "border-rose-200 bg-gradient-to-r from-rose-50 via-orange-50 to-amber-50 ring-1 ring-rose-100" : "border-orange-100 bg-orange-50/70"}`} dir="ltr">
+            <div className={`text-center text-xl font-black leading-none tracking-normal sm:text-[1.35rem] ${soldOut ? "text-slate-400" : fireSale ? "text-rose-700" : "text-slate-950"}`}>
               {formatCurrency(price, language)}
             </div>
             {hasDiscount ? (
