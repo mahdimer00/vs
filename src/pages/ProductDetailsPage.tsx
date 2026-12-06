@@ -1737,7 +1737,7 @@ export function ProductDetailsPage() {
               <h2 className="mt-2 font-serif text-2xl font-semibold text-slate-950">{translate(language, "relatedProductsTitle")}</h2>
             </div>
           </div>
-          <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
             {relatedProducts.map((entry) => (
               <ProductCard key={entry._id} product={entry} language={language} />
             ))}

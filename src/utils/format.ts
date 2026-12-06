@@ -8,7 +8,7 @@ const localeMap: Record<Locale, string> = {
 
 export function formatCurrency(value: number, language: Locale = "fr"): string {
   void language;
-  return `${Math.round(value)} DZD`;
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(value))} DA`;
 }
 
 /**

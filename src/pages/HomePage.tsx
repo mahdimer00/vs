@@ -215,7 +215,7 @@ export function HomePage() {
             {translate(language, "viewAll")}
           </Link>
         </div>
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4 2xl:grid-cols-5">
           {products.map((product) => (
             <ProductCard key={product._id} product={product} language={language} />
           ))}

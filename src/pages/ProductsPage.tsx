@@ -845,7 +845,7 @@ export function ProductsPage() {
           <div className="mt-3 h-7 w-56 animate-pulse rounded-lg bg-slate-200" />
           <div className="mt-2 h-3 w-72 animate-pulse rounded-full bg-slate-200" />
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
           {Array.from({ length: 12 }).map((_, i) => (
             <div key={i} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="aspect-[4/3] animate-pulse bg-gradient-to-br from-slate-100 to-slate-200" />
@@ -1019,7 +1019,7 @@ export function ProductsPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${showLaptopFilters ? "lg:grid-cols-4 xl:grid-cols-5" : "md:gap-6 xl:grid-cols-3"}`}>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
             {displayedProducts.map((product, index) => (
               <Fragment key={product._id}>
                 <ProductCard product={product} language={language} />
