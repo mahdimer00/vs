@@ -279,12 +279,12 @@ function laptopUseCases(specs: ReturnType<typeof extractLaptopSpecs>, doubleGrap
   const strongCpu = /i[57]-|ryzen\s*5|i3-8|i3-10|i3-11/i.test(cpu);
   const basicCpu = /celeron|pentium|e1|dual-core/i.test(cpu);
   const labels = {
-    study: language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â³ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â© ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂµÃƒÆ’Ã¢â€žÂ¢Ãƒâ€šÃ‚ÂÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â­" : language === "fr" ? "Etudes & navigation" : "Study & browsing",
-    daily: language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¬ ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©" : language === "fr" ? "Travail quotidien" : "Daily work",
-    graphics: language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂµÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¬ ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â³ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©" : language === "fr" ? "Design & graphisme" : "Design & graphics",
-    fast: language === "ar" ? "ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€šÃ‚ÂÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â­ ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â³ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¹ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¬" : language === "fr" ? "Ouverture rapide" : "Fast app opening",
-    large: language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â© ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â© ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â­ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©" : language === "fr" ? "Grand ecran confortable" : "Large comfortable screen",
-    budget: language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â®ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â± ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂµÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â " : language === "fr" ? "Choix economique" : "Budget choice",
+    study: language === "ar" ? "\u062f\u0631\u0627\u0633\u0629 \u0648\u062a\u0635\u0641\u062d" : language === "fr" ? "Etudes & navigation" : "Study & browsing",
+    daily: language === "ar" ? "\u0627\u0633\u062a\u062e\u062f\u0627\u0645 \u064a\u0648\u0645\u064a" : language === "fr" ? "Travail quotidien" : "Daily work",
+    graphics: language === "ar" ? "\u062a\u0635\u0645\u064a\u0645 \u0648\u0631\u0633\u0648\u0645\u0627\u062a" : language === "fr" ? "Design & graphisme" : "Design & graphics",
+    fast: language === "ar" ? "\u0641\u062a\u062d \u0633\u0631\u064a\u0639 \u0644\u0644\u0628\u0631\u0627\u0645\u062c" : language === "fr" ? "Ouverture rapide" : "Fast app opening",
+    large: language === "ar" ? "\u0634\u0627\u0634\u0629 \u0643\u0628\u064a\u0631\u0629" : language === "fr" ? "Grand ecran confortable" : "Large comfortable screen",
+    budget: language === "ar" ? "\u062e\u064a\u0627\u0631 \u0627\u0642\u062a\u0635\u0627\u062f\u064a" : language === "fr" ? "Choix economique" : "Budget choice",
   };
 
   const result: string[] = [];
@@ -293,7 +293,7 @@ function laptopUseCases(specs: ReturnType<typeof extractLaptopSpecs>, doubleGrap
   if (hasSsd) result.push(labels.fast);
   if (screenValue >= 17) result.push(labels.large);
   if (basicCpu && !hasSsd && result.length < 2) result.push(labels.budget);
-  return result.slice(0, 3);
+  return result.slice(0, 1);
 }
 
 export function ProductCard({ product, language }: { product: Product; language: Locale }) {
@@ -362,13 +362,13 @@ export function ProductCard({ product, language }: { product: Product; language:
             ) : lowStock ? (
               <span className="inline-flex items-center rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-black text-white shadow-sm">
                 {product.stock === 1
-                  ? (language === "ar" ? "ÃƒËœÃ‚Â¢ÃƒËœÃ‚Â®ÃƒËœÃ‚Â± Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â·ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â©" : language === "fr" ? "DerniÃƒÆ’Ã‚Â¨re piÃƒÆ’Ã‚Â¨ce" : "Last one")
-                  : language === "ar" ? `ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¨Ãƒâ„¢Ã¢â‚¬Å¡Ãƒâ„¢Ã¢â‚¬Â° ${product.stock}` : language === "fr" ? `${product.stock} restantes` : `${product.stock} left`}
+                  ? (language === "ar" ? "\u0622\u062e\u0631 \u0642\u0637\u0639\u0629" : language === "fr" ? "Dernière pièce" : "Last one")
+                  : language === "ar" ? `\u0645\u062a\u0628\u0642\u064a ${product.stock}` : language === "fr" ? `${product.stock} restantes` : `${product.stock} left`}
               </span>
             ) : isFeatured ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2 py-1 text-[10px] font-black text-slate-950">
                 <Star className="h-3 w-3 fill-current" />
-                {language === "ar" ? "Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â²" : language === "fr" ? "SÃƒÆ’Ã‚Â©lection" : "Featured"}
+                {language === "ar" ? "\u0645\u0645\u064a\u0632" : language === "fr" ? "Sélection" : "Featured"}
               </span>
             ) : <span aria-hidden="true" />)}
 
@@ -435,13 +435,13 @@ export function ProductCard({ product, language }: { product: Product; language:
                 }`}>
                   <BatteryCharging className="h-2.5 w-2.5" />
                   {laptopSpecs.batteryBad
-                    ? (language === "ar" ? "ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â·ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â© ÃƒËœÃ‚Â¶ÃƒËœÃ‚Â¹Ãƒâ„¢Ã…Â Ãƒâ„¢Ã‚ÂÃƒËœÃ‚Â©" : language === "fr" ? "Batterie faible" : "Weak battery")
-                    : (language === "ar" ? "ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â·ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â© ÃƒËœÃ‚Â¬Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â¯ÃƒËœÃ‚Â©" : language === "fr" ? "Bonne batterie" : "Good battery")}
+                    ? (language === "ar" ? "\u0628\u0637\u0627\u0631\u064a\u0629 \u0636\u0639\u064a\u0641\u0629" : language === "fr" ? "Batterie faible" : "Weak battery")
+                    : (language === "ar" ? "\u0628\u0637\u0627\u0631\u064a\u0629 \u062c\u064a\u062f\u0629" : language === "fr" ? "Bonne batterie" : "Good battery")}
                 </span>
               ) : null}
               {doubleGraphics ? (
                 <span className="spec-chip bg-violet-50 text-violet-700">
-                  {language === "ar" ? "ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â·ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚ÂªÃƒËœÃ‚Â§ ÃƒËœÃ‚Â±ÃƒËœÃ‚Â³Ãƒâ„¢Ã‹â€ Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª" : language === "fr" ? "Double graphique" : "Dual graphics"}
+                  {language === "ar" ? "\u0628\u0637\u0627\u0642\u062a\u0627 \u0631\u0633\u0648\u0645\u0627\u062a" : language === "fr" ? "Double graphique" : "Dual graphics"}
                 </span>
               ) : null}
             </div>
@@ -465,18 +465,18 @@ export function ProductCard({ product, language }: { product: Product; language:
               {soldOut
                 ? translate(language, "productSoldOut")
                 : product.stock === 1
-                  ? (language === "ar" ? "ÃƒËœÃ‚Â¢ÃƒËœÃ‚Â®ÃƒËœÃ‚Â± Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â·ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â©" : language === "fr" ? "DerniÃƒÆ’Ã‚Â¨re piÃƒÆ’Ã‚Â¨ce" : "Last one")
+                  ? (language === "ar" ? "\u0622\u062e\u0631 \u0642\u0637\u0639\u0629" : language === "fr" ? "Dernière pièce" : "Last one")
                   : product.stock <= 5
-                    ? language === "ar" ? `Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¨Ãƒâ„¢Ã¢â‚¬Å¡Ãƒâ„¢Ã…Â  ${product.stock}` : language === "fr" ? `${product.stock} restantes` : `${product.stock} left`
+                    ? language === "ar" ? `\u0645\u062a\u0628\u0642\u064a ${product.stock}` : language === "fr" ? `${product.stock} restantes` : `${product.stock} left`
                     : translate(language, "productInStock")}
             </span>
-            {!soldOut ? <span className="shrink-0 text-slate-400">{product.stock} {language === "ar" ? "Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒËœÃ‚Â§ÃƒËœÃ‚Â­" : language === "fr" ? "dispo." : "available"}</span> : null}
+            {!soldOut ? <span className="shrink-0 text-slate-400">{product.stock} {language === "ar" ? "\u0645\u062a\u0627\u062d" : language === "fr" ? "dispo." : "available"}</span> : null}
           </div>
 
           {!soldOut ? (
             <div className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
               <Banknote className="h-3.5 w-3.5 shrink-0" />
-              <span>{language === "ar" ? "ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¯Ãƒâ„¢Ã‚ÂÃƒËœÃ‚Â¹ ÃƒËœÃ‚Â¹Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â¯ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§ÃƒËœÃ‚Â³ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¦" : language === "fr" ? "Paiement ÃƒÆ’Ã‚Â  la livraison" : "Cash on delivery"}</span>
+              <span>{language === "ar" ? "\u0627\u0644\u062f\u0641\u0639 \u0639\u0646\u062f \u0627\u0644\u0627\u0633\u062a\u0644\u0627\u0645" : language === "fr" ? "Paiement à la livraison" : "Cash on delivery"}</span>
             </div>
           ) : null}
 
@@ -485,11 +485,11 @@ export function ProductCard({ product, language }: { product: Product; language:
               {hasDiscount ? (
                 <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-700">
                   <ArrowDown className="h-3 w-3" strokeWidth={3} />
-                  {language === "ar" ? "ÃƒËœÃ‚Â³ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â± ÃƒËœÃ‚Â£Ãƒâ„¢Ã¢â‚¬Å¡Ãƒâ„¢Ã¢â‚¬Å¾" : language === "fr" ? "Prix rÃƒÆ’Ã‚Â©duit" : "Lower price"}
+                  {language === "ar" ? "\u0633\u0639\u0631 \u0623\u0642\u0644" : language === "fr" ? "Prix réduit" : "Lower price"}
                 </span>
               ) : (
                 <span className="text-[10px] font-bold text-slate-400">
-                  {language === "ar" ? "ÃƒËœÃ‚Â³ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â± ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â¹" : language === "fr" ? "Prix" : "Price"}
+                  {language === "ar" ? "\u0633\u0639\u0631 \u0627\u0644\u0628\u064a\u0639" : language === "fr" ? "Prix" : "Price"}
                 </span>
               )}
               {hasDiscount ? <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">-{discountPercent}%</span> : null}
@@ -502,7 +502,7 @@ export function ProductCard({ product, language }: { product: Product; language:
             </div>
             {hasDiscount ? (
               <div className="mt-1 text-[10px] font-semibold text-emerald-700">
-                {language === "ar" ? `ÃƒËœÃ‚ÂªÃƒâ„¢Ã‹â€ Ãƒâ„¢Ã‚ÂÃƒËœÃ‚Â± ${formatCurrency(savings, language)}` : language === "fr" ? `Vous ÃƒÆ’Ã‚Â©conomisez ${formatCurrency(savings, language)}` : `You save ${formatCurrency(savings, language)}`}
+                {language === "ar" ? `\u062a\u0648\u0641\u0631 ${formatCurrency(savings, language)}` : language === "fr" ? `Vous économisez ${formatCurrency(savings, language)}` : `You save ${formatCurrency(savings, language)}`}
               </div>
             ) : null}
           </div>
