@@ -248,6 +248,25 @@
     pointer-events: none;
   }
 
+  .price-drop-panel {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .price-drop-panel::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 0.28rem;
+    background: linear-gradient(180deg, #34d399, #059669);
+    pointer-events: none;
+  }
+
+  .price-drop-badge {
+    letter-spacing: 0.02em;
+  }
+
 }
 
 @keyframes featured-glow-pulse {

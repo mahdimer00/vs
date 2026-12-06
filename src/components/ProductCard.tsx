@@ -1,4 +1,4 @@
-import { Banknote, BatteryCharging, Heart, Monitor, ShieldCheck, Star, Zap } from "lucide-react";
+import { ArrowDown, Banknote, BatteryCharging, Heart, Monitor, ShieldCheck, Star, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useApp } from "@/hooks/useApp";
 import type { Locale, Product } from "@/types";
@@ -476,7 +476,13 @@ export function ProductCard({ product, language }: { product: Product; language:
           <div className="flex-1" />
 
           {/* Price */}
-          <div className={`rounded-xl border px-3 py-2 ${soldOut ? "border-slate-200 bg-slate-50" : "border-orange-100 bg-orange-50/70"}`} dir="ltr">
+          <div className={`rounded-xl border px-3 py-2 ${soldOut ? "border-slate-200 bg-slate-50" : hasDiscount ? "price-drop-panel border-emerald-200 bg-emerald-50/70" : "border-orange-100 bg-orange-50/70"}`} dir="ltr">
+            {hasDiscount ? (
+              <div className="price-drop-badge mb-1 flex items-center justify-center gap-1 text-[10px] font-black text-emerald-700">
+                <ArrowDown className="h-3.5 w-3.5" strokeWidth={3} />
+                {language === "ar" ? "السعر انخفض" : language === "fr" ? "Prix en baisse" : "Price dropped"}
+              </div>
+            ) : null}
             <div className={`text-center text-xl font-black leading-none tracking-normal sm:text-[1.35rem] ${soldOut ? "text-slate-400" : "text-slate-950"}`}>
               {formatCurrency(price, language)}
             </div>
