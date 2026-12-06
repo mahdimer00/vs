@@ -7,7 +7,8 @@ const localeMap: Record<Locale, string> = {
 };
 
 export function formatCurrency(value: number, language: Locale = "fr"): string {
-  return `${new Intl.NumberFormat(localeMap[language]).format(value)} DZD`;
+  void language;
+  return `${Math.round(value)} DZD`;
 }
 
 /**
@@ -22,33 +23,10 @@ export function hashSeed(value: string): number {
   return hash;
 }
 
-/**
- * Algerians commonly read large prices using the pre-1964 currency scale
- * (1 dinar = 100 of the old unit), e.g. 1000 DA is said as "100 ألف".
- * Returns a short Arabic phrase like "2 مليون و 100 ألف", or null when the
- * amount is too small to be worth converting or the locale isn't Arabic.
- */
 export function formatLegacyDinarHint(value: number, language: Locale): string | null {
-  if (language !== "ar") {
-    return null;
-  }
-
-  const legacyValue = Math.round(value * 100);
-  if (legacyValue < 1000) {
-    return null;
-  }
-
-  const millions = Math.floor(legacyValue / 1_000_000);
-  const thousands = Math.floor((legacyValue % 1_000_000) / 1000);
-  const parts: string[] = [];
-  if (millions > 0) {
-    parts.push(`${millions} مليون`);
-  }
-  if (thousands > 0) {
-    parts.push(`${thousands} ألف`);
-  }
-
-  return parts.length > 0 ? parts.join(" و ") : null;
+  void value;
+  void language;
+  return null;
 }
 
 export function getLocalizedText(value: LocalizedText, language: Locale): string {

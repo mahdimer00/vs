@@ -389,7 +389,7 @@ export function ProductDetailsPage() {
                 <span>{option}</span>
                 {showPrice ? (
                   <span className={`text-[10px] font-semibold ${active ? "text-teal-700" : "text-slate-400"}`}>
-                    {optionPrice.toLocaleString("ar-DZ")} دج
+                    {formatCurrency(optionPrice, language)}
                   </span>
                 ) : null}
                 {!available ? (
@@ -422,7 +422,7 @@ export function ProductDetailsPage() {
         description={
           productDescription
             ? `${productDescription.slice(0, 155).trim()}…`
-            : `${productName} — ${price.toLocaleString("ar-DZ")} دج. ${product.condition === "NEW" ? "جديد" : "مستعمل"}. توصيل لجميع ولايات الجزائر، دفع عند الاستلام.`
+            : `${productName} — ${formatCurrency(price, language)}. ${product.condition === "NEW" ? "جديد" : "مستعمل"}. توصيل لجميع ولايات الجزائر، دفع عند الاستلام.`
         }
         image={gallery[0] || undefined}
         path={`/products/${product.slug}`}
@@ -1074,7 +1074,7 @@ export function ProductDetailsPage() {
                 </div>
                 <div className="mt-0.5 font-bold text-slate-900">{buildVariantLabel(selectedVariant)}</div>
               </div>
-              <div className="ms-auto text-lg font-extrabold text-teal-700">{price.toLocaleString("ar-DZ")} <span className="text-sm font-semibold">دج</span></div>
+              <div className="ms-auto text-lg font-extrabold text-teal-700">{formatCurrency(price, language)}</div>
             </div>
           ) : null}
 
