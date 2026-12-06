@@ -1,11 +1,12 @@
-import { AlertTriangle, Banknote, BatteryCharging, Heart, ImageOff, Monitor, ShieldCheck, ShoppingCart, Star } from "lucide-react";
+import { AlertTriangle, Banknote, Heart, ImageOff, Monitor, ShieldCheck, ShoppingCart, Star } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { BatteryStatus } from "@/components/BatteryStatus";
 import { useApp } from "@/hooks/useApp";
 import type { Locale, Product } from "@/types";
 import { formatCurrency, getLocalizedText } from "@/utils/format";
 import { translate } from "@/utils/i18n";
-import { batteryCondition, defaultProductVariant, previousProductPrice, productPrice, productSpecs, productUsage, productWarnings, specKeys, weakBattery } from "@/utils/catalogPresentation";
+import { batteryCondition, defaultProductVariant, previousProductPrice, productPrice, productSpecs, productUsage, productWarnings, specKeys } from "@/utils/catalogPresentation";
 
 export function extractLaptopSpecs(product: Product): { cpu?: string; ram?: string; storage?: string; screen?: string; gpu?: string } | null {
   const nameText = `${product.name.ar || ""} ${product.name.fr || ""} ${product.name.en || ""}`;
@@ -284,9 +285,6 @@ export function ProductCard({ product, language, showConditionNotes = true }: {
   const battery = batteryCondition(product, language);
   const warnings = showConditionNotes ? productWarnings(product, language).filter((note) => note !== battery) : [];
   const usage = productUsage(product, language);
-  const batteryLabel = weakBattery(battery ?? "")
-    ? (language === "ar" ? "بطارية ضعيفة" : language === "fr" ? "Batterie faible" : "Weak battery")
-    : (language === "ar" ? "البطارية" : language === "fr" ? "Batterie" : "Battery");
   const recommendations = [...new Set(usage.length ? usage : useCases)];
   const lastItem = language === "ar" ? "آخر قطعة" : language === "fr" ? "Dernière pièce" : "Last one";
 
@@ -363,6 +361,8 @@ export function ProductCard({ product, language, showConditionNotes = true }: {
             {modelTitle}
           </h3>
 
+          {battery ? <BatteryStatus value={battery} language={language} compact /> : null}
+
           {displayCpu || gpuName ? (
             <div className="mt-1.5 flex min-w-0 items-center gap-1.5 rounded-lg bg-slate-50 px-1.5 py-1 ring-1 ring-slate-100">
               {cpuLogo(displayCpu) ? (
@@ -394,12 +394,6 @@ export function ProductCard({ product, language, showConditionNotes = true }: {
             </div>
           ) : null}
 
-          {battery ? (
-            <div className={`mt-1.5 flex items-start gap-1 text-[11px] leading-snug ${weakBattery(battery) ? "font-semibold text-rose-700" : "text-slate-700"}`}>
-              <BatteryCharging aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-              <span className="[overflow-wrap:anywhere]">{batteryLabel} · <bdi>{battery}</bdi></span>
-            </div>
-          ) : null}
           {warnings.length ? (
             <ul className="mt-1.5 space-y-0.5 text-[11px] leading-snug font-medium text-amber-900">
               {warnings.map((note) => (

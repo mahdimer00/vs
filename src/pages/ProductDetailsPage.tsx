@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { extractLaptopSpecs, ProductCard } from "@/components/ProductCard";
+import { BatteryStatus } from "@/components/BatteryStatus";
 import { WhatsAppFloat } from "@/components/WhatsAppFloat";
 import { batteryCondition, defaultProductVariant, previousProductPrice, productPrice, productSpecs, productUsage, productWarnings, specKeys, weakBattery } from "@/utils/catalogPresentation";
 import { Seo } from "@/components/Seo";
@@ -381,9 +382,6 @@ export function ProductDetailsPage() {
   const orderActionLabel = siteSettings?.directOrderMode
     ? (language === "ar" ? "أتمم الطلب" : language === "fr" ? "Commander" : "Order now")
     : translate(language, "productBuyNow");
-  const batteryLabel = weakBattery(battery ?? "")
-    ? (language === "ar" ? "بطارية ضعيفة" : language === "fr" ? "Batterie faible" : "Weak battery")
-    : (language === "ar" ? "البطارية" : language === "fr" ? "Batterie" : "Battery");
   const specFields = [
     { pattern: specKeys.cpu, label: { ar: "المعالج", fr: "Processeur", en: "Processor" }, fallback: fallbackSpecs?.cpu },
     { pattern: specKeys.ram, label: { ar: "الرام", fr: "Mémoire", en: "RAM" }, value: selectedVariant.ram },
@@ -618,6 +616,8 @@ export function ProductDetailsPage() {
             ) : null}
           </div>
 
+          {battery ? <BatteryStatus value={battery} language={language} /> : null}
+
           <section className="mt-3 space-y-2" aria-label={translate(language, "productSpecifications")}>
             <h2 className="text-sm font-semibold">{translate(language, "productSpecifications")}</h2>
             <dl className="grid grid-cols-2 gap-1.5">
@@ -628,12 +628,6 @@ export function ProductDetailsPage() {
                 </div>
               ))}
             </dl>
-            {battery ? (
-              <div className={"flex items-start gap-2 rounded-lg px-2 py-1.5 text-sm " + (weakBattery(battery) ? "bg-amber-50 font-semibold text-amber-950" : "bg-slate-50 text-slate-800")}>
-                <Battery aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 [overflow-wrap:anywhere]">{batteryLabel} · <bdi>{battery}</bdi></div>
-              </div>
-            ) : null}
           </section>
           {hasImportantNotes ? (
             <section className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-950">

@@ -251,12 +251,20 @@
     @apply shadow-[0_-4px_20px_rgba(15,23,42,0.12)];
   }
 
+  .order-submit-button {
+    @apply min-h-13 bg-orange-700 text-white hover:bg-orange-800 active:bg-orange-900;
+  }
+
+  .order-submit-button:focus-visible {
+    outline-color: white;
+  }
+
   .store-layout:has(.has-order-bar) {
-    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(6.75rem + env(safe-area-inset-bottom));
   }
 
   .store-layout:has(.has-order-bar) .store-toasts {
-    bottom: calc(5rem + env(safe-area-inset-bottom));
+    bottom: calc(7rem + env(safe-area-inset-bottom));
   }
 
   @media (width >= 64rem) {
@@ -267,7 +275,7 @@
 
   @media (width >= 90rem) {
     .store-layout:has(.has-order-bar) .store-whatsapp {
-      bottom: calc(5rem + env(safe-area-inset-bottom));
+      bottom: calc(7rem + env(safe-area-inset-bottom));
     }
   }
 

@@ -302,6 +302,10 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
     `field-select field-input-icon transition ${invalidField === id ? "border-rose-500 ring-2 ring-rose-200" : ""}`;
 
   const showOrderBar = !orderSubmitted && !showOtpModal && blocker.state !== "blocked";
+  const readyToSubmit = completedCount === 4;
+  const progressLabel = readyToSubmit
+    ? (language === "ar" ? "بياناتك جاهزة للإرسال" : language === "fr" ? "Vos informations sont prêtes" : "Your details are ready")
+    : (language === "ar" ? "أكمل الحقول المطلوبة" : language === "fr" ? "Remplissez les champs requis" : "Complete the required fields");
   const submitLabel = submitting ? translate(language, "checkoutSubmitting")
     : language === "ar" ? "أتمم الطلب" : language === "fr" ? "Confirmer la commande" : "Complete order";
 
@@ -653,21 +657,32 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
 
     {showOrderBar && (
       <div className="mobile-purchase-bar order-purchase-bar" style={keyboardInset > 0 ? { bottom: keyboardInset } : undefined}>
+        <div
+          role="status"
+          className={`mb-1.5 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-xs font-semibold ${readyToSubmit ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            {readyToSubmit ? <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" /> : null}
+            {progressLabel}
+          </span>
+          <bdi className="shrink-0 tabular-nums">{completedCount}/4</bdi>
+        </div>
         <button
           id="dof-submit-btn"
           type="button"
           disabled={submitting}
           aria-busy={submitting}
           onClick={() => void submit()}
-          className="purchase-button flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-bold lg:text-base"
+          className="purchase-button order-submit-button flex w-full items-center justify-between gap-2 px-3 py-2 text-base font-bold"
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            <ShieldCheck aria-hidden="true" className="size-4 shrink-0" />
+            <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />
             <span>{submitLabel}</span>
           </span>
-          <bdi className="shrink-0 rounded-lg bg-white/35 px-2 py-1 text-sm font-bold tabular-nums">
-            {formatCurrency(total, language)}
-          </bdi>
+          <span className="flex shrink-0 flex-col items-center rounded-lg bg-white/15 px-2 py-1 leading-tight">
+            <span className="text-[10px] font-semibold">{language === "ar" ? "الإجمالي" : "Total"}</span>
+            <bdi className="text-xs font-bold tabular-nums">{formatCurrency(total, language)}</bdi>
+          </span>
         </button>
       </div>
     )}
