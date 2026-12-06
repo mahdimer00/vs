@@ -2,9 +2,9 @@ import { Banknote, Eye, Truck } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const MESSAGES = [
-  { icon: Banknote, ar: "الدفع عند الاستلام فقط — لا حاجة لبطاقة بنكية", fr: "Paiement à la livraison uniquement — sans carte bancaire" },
-  { icon: Eye,     ar: "معاينة الجهاز قبل الدفع — لا تدفع إلا بعد التأكد", fr: "Inspection avant paiement — payez seulement si satisfait" },
-  { icon: Truck,   ar: "توصيل لجميع الولايات الـ58 خلال 2-5 أيام عمل", fr: "Livraison dans les 58 wilayas sous 2-5 jours ouvrables" },
+  { icon: Banknote, ar: "الدفع عند الاستلام", fr: "Paiement à la livraison", en: "Pay on delivery" },
+  { icon: Eye, ar: "معاينة الجهاز قبل الدفع", fr: "Inspection avant paiement", en: "Inspect before you pay" },
+  { icon: Truck, ar: "توصيل إلى 58 ولاية خلال 2–5 أيام عمل", fr: "58 wilayas · 2–5 jours ouvrables", en: "58 wilayas · 2–5 business days" },
 ];
 
 export function AnnouncementBar({ language }: { language: string }) {
@@ -24,10 +24,10 @@ export function AnnouncementBar({ language }: { language: string }) {
 
   const msg = MESSAGES[idx];
   const Icon = msg.icon;
-  const text = language === "fr" ? msg.fr : msg.ar;
+  const text = language === "fr" ? msg.fr : language === "en" ? msg.en : msg.ar;
 
   return (
-    <div className="z-50 bg-slate-950 py-2 text-center text-xs font-semibold text-white">
+    <div className="bg-slate-950 py-1 text-center text-xs font-semibold text-white">
       <div
         className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-4 transition-opacity duration-300"
         style={{ opacity: visible ? 1 : 0 }}

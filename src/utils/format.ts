@@ -6,9 +6,11 @@ const localeMap: Record<Locale, string> = {
   en: "en-DZ",
 };
 
+const dinarNumberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
 export function formatCurrency(value: number, language: Locale = "fr"): string {
   void language;
-  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(value))} DA`;
+  return `${dinarNumberFormat.format(Math.round(value))} DA`;
 }
 
 /**

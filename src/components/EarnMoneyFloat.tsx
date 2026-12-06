@@ -46,10 +46,7 @@ export function EarnMoneyFloat() {
   };
 
   return (
-    // Positioned at start (right side in RTL) to avoid conflict with WhatsApp (end/left)
-    // Uses bottom-6 lg to stay above nothing on desktop
-    // Uses bottom-24 on mobile to clear sticky bars
-    <div className="fixed bottom-20 start-4 z-30 lg:bottom-[4.5rem]">
+    <div className="max-w-full">
       <div className="flex items-center overflow-hidden rounded-2xl border border-green-300/60 bg-white shadow-[0_4px_20px_rgba(34,197,94,0.2)]">
         <Link
           to="/earn-money"

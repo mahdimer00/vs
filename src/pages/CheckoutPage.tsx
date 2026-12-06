@@ -842,7 +842,7 @@ export function CheckoutPage() {
           <div className="sticky bottom-0 -mx-4 bg-white/95 px-4 pb-4 pt-3 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:relative lg:mx-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
             <button
               disabled={submitting}
-              className="flex w-full items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 px-6 py-5 text-base font-bold text-white shadow-[0_10px_30px_rgba(20,184,166,0.4)] transition hover:from-teal-500 hover:to-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex w-full items-center justify-between gap-3 purchase-button px-3 py-2 text-sm font-bold"
             >
               <span className="flex items-center gap-2.5">
                 <ShieldCheck className="h-5 w-5 shrink-0" />

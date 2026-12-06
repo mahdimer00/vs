@@ -133,7 +133,7 @@ export function CartPage() {
             )}
           </div>
 
-          <Link to={`/checkout${appliedPromo ? `?promo=${appliedPromo}` : ""}`} className="secondary-button flex w-full justify-center py-4">
+          <Link to={`/checkout${appliedPromo ? `?promo=${appliedPromo}` : ""}`} className="purchase-button flex w-full items-center justify-center px-3 py-2 font-bold">
             {translate(language, "cartContinue")}
           </Link>
         </div>

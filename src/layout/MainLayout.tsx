@@ -10,25 +10,30 @@ import { LoadingState } from "@/components/LoadingState";
 import { useApp } from "@/hooks/useApp";
 
 export function MainLayout() {
-  const { toasts, dismissToast } = useApp();
+  const { toasts, dismissToast, language } = useApp();
   const location = useLocation();
   const isDashboard = location.pathname.startsWith("/gestion") || location.pathname.startsWith("/affiliate");
 
-  const { language } = useApp();
+  const isProductDetail = /^\/products\/[^/]+/.test(location.pathname);
+  const isCheckout = location.pathname.startsWith("/checkout");
 
   return (
-    <div className="min-h-screen overflow-x-hidden text-slate-900">
+    <div className="store-layout min-h-screen overflow-x-clip text-slate-900">
       {!isDashboard ? <AnnouncementBar language={language} /> : null}
       {!isDashboard ? <Header /> : null}
-      <main className="mx-auto min-h-[calc(100vh-160px)] max-w-7xl overflow-x-hidden px-4 py-8 sm:px-6 lg:px-8">
+      <main className={`mx-auto min-h-[calc(100vh-160px)] max-w-7xl px-3 sm:px-6 lg:px-8 ${isProductDetail ? "py-2 sm:py-4" : "py-4 sm:py-8"}`}>
         <Suspense fallback={<LoadingState />}>
           <Outlet />
         </Suspense>
       </main>
+      {!isDashboard && !isCheckout ? (
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 pb-3 sm:px-6 lg:px-8">
+          <div className={isProductDetail ? "hidden lg:block" : undefined}><WhatsAppFloat /></div>
+          <EarnMoneyFloat />
+        </div>
+      ) : null}
       {!isDashboard ? <Footer /> : null}
-      {!isDashboard ? <WhatsAppFloat /> : null}
-      {!isDashboard ? <EarnMoneyFloat /> : null}
-      <div className="fixed bottom-4 end-4 z-50 max-w-[calc(100vw-2rem)] space-y-3">
+      <div className="store-toasts fixed bottom-4 end-4 z-50 max-w-[calc(100vw-2rem)] space-y-3">
         {toasts.map((toast) => (
           <button
             key={toast.id}

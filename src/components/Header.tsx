@@ -27,7 +27,14 @@ export function Header() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, [menuOpen]);
 
-  useEffect(() => { setMobileNavOpen(false); }, []);
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileNavOpen]);
 
   const handleLogout = () => {
     if (adminSession) setAdminSession(null);
@@ -49,7 +56,7 @@ export function Header() {
     <>
       <header className="sticky top-0 z-40 border-b border-white/60 bg-white/90 shadow-sm backdrop-blur-xl">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex h-14 items-center justify-between gap-2 sm:h-16">
+          <div className="flex h-13 min-w-0 items-center justify-between gap-2 xl:h-15">
 
             {/* Logo */}
             <Link to="/" className="flex shrink-0 items-center gap-2">
@@ -64,14 +71,14 @@ export function Header() {
             </Link>
 
             {/* Desktop nav */}
-            <nav className="hidden items-center gap-1 md:flex">
+            <nav aria-label={translate(language, "products")} className="hidden items-center gap-0.5 xl:flex">
               {links.map((link) =>
                 link.accent ? (
                   <NavLink
                     key={link.to}
                     to={link.to}
                     className={({ isActive }) =>
-                      `inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-400 to-rose-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-md shadow-amber-300/35 transition hover:shadow-lg ${isActive ? "ring-2 ring-slate-950/20" : ""}`
+                      `inline-flex items-center gap-1 rounded-lg bg-orange-50 px-2.5 py-2 text-sm font-semibold text-orange-900 hover:bg-orange-100 ${isActive ? "ring-1 ring-orange-300" : ""}`
                     }
                   >
                     <link.icon className="h-4 w-4" />
@@ -83,7 +90,7 @@ export function Header() {
                     to={link.to}
                     end={link.to === "/"}
                     className={({ isActive }) =>
-                      `inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium transition ${isActive ? "bg-slate-950 text-white" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`
+                      `inline-flex items-center gap-1 rounded-lg px-2 py-2 text-sm font-medium transition ${isActive ? "bg-slate-950 text-white" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`
                     }
                   >
                     <link.icon className="h-4 w-4" />
@@ -113,7 +120,7 @@ export function Header() {
               <Link
                 to="/products"
                 aria-label="Search"
-                className="grid h-9 w-9 place-items-center rounded-full border border-slate-200 bg-white shadow-sm transition hover:border-slate-300 md:hidden"
+                className="grid size-10 place-items-center rounded-full border border-slate-200 bg-white transition hover:border-slate-300 xl:hidden"
               >
                 <Search className="h-4 w-4 text-slate-700" />
               </Link>
@@ -165,7 +172,8 @@ export function Header() {
                 type="button"
                 onClick={() => setMobileNavOpen((v) => !v)}
                 aria-label="Toggle menu"
-                className="grid h-9 w-9 place-items-center rounded-full border border-slate-200 bg-white shadow-sm transition hover:border-slate-300 md:hidden"
+                aria-expanded={mobileNavOpen}
+                className="grid size-10 place-items-center rounded-full border border-slate-200 bg-white transition hover:border-slate-300 xl:hidden"
               >
                 {mobileNavOpen ? <X className="h-5 w-5 text-slate-700" /> : <Menu className="h-5 w-5 text-slate-700" />}
               </button>
@@ -176,7 +184,7 @@ export function Header() {
 
       {/* Mobile full-height drawer */}
       {mobileNavOpen ? (
-        <div className="fixed inset-0 z-30 md:hidden" onClick={() => setMobileNavOpen(false)}>
+        <div className="fixed inset-0 z-[60] xl:hidden" onClick={() => setMobileNavOpen(false)}>
           <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" />
           <div
             className="absolute inset-y-0 end-0 w-72 overflow-y-auto bg-white shadow-2xl"
@@ -192,7 +200,7 @@ export function Header() {
                 )}
                 <span className="font-serif font-bold text-slate-950">{storeName}</span>
               </div>
-              <button type="button" onClick={() => setMobileNavOpen(false)} className="grid h-8 w-8 place-items-center rounded-full bg-slate-100">
+              <button type="button" aria-label={language === "ar" ? "إغلاق القائمة" : language === "fr" ? "Fermer le menu" : "Close menu"} onClick={() => setMobileNavOpen(false)} className="grid size-10 place-items-center rounded-full bg-slate-100">
                 <X className="h-4 w-4 text-slate-600" />
               </button>
             </div>

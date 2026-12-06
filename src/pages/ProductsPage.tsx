@@ -10,6 +10,7 @@ import { adminService } from "@/services/admin.service";
 import { productService } from "@/services/product.service";
 import type { Category, Locale, Product } from "@/types";
 import { getLocalizedText } from "@/utils/format";
+import { batteryCondition, previousProductPrice, productPrice, weakBattery } from "@/utils/catalogPresentation";
 import { translate } from "@/utils/i18n";
 import { ttqSearch } from "@/utils/tiktok";
 
@@ -53,12 +54,16 @@ function laptopSearchText(product: Product): string {
 }
 
 function hasWeakBattery(product: Product): boolean {
+  const battery = batteryCondition(product, "ar");
+  if (battery && weakBattery(battery)) return true;
   const text = laptopSearchText(product);
   return /بطارية\s*(?:ضعيفة|متوسطة|لاشة|لاش|لش|ميتة)|بدون\s*بطارية|sans\s+batterie|sans\s+battery|faible\s+batterie|battery\s*(?:lache|l[aâ]che|faible|weak|dead|moyen(?:ne)?|medium)|bat(?:t)?er(?:y|ie|i|ire)?\s*(?:lache|l[aâ]che|faible|weak|dead|moyen(?:ne)?|medium)|(?:lache|l[aâ]che|faible|weak|dead|moyen(?:ne)?|medium)\s*(?:battery|batery|batterie|batterie|battrire)/i.test(text);
 }
 
 function hasGoodBattery(product: Product): boolean {
-  return !hasWeakBattery(product);
+  const battery = batteryCondition(product, "ar");
+  if (!battery || hasWeakBattery(product)) return false;
+  return /\b(?:good|bonne|excellent)\b|جيد|ممتاز|\b(?:7[5-9]|[89]\d|100)\s*[%٪]/i.test(battery);
 }
 
 function hasDoubleGraphics(product: Product): boolean {
@@ -144,9 +149,8 @@ function laptopValueScore(product: Product): number {
   const cpuScore = laptopCpuScore(product);
   const ram = laptopRamGb(product);
   const weakBattery = hasWeakBattery(product);
-  const discountRatio = typeof product.discountPrice === "number" && product.discountPrice < product.basePrice
-    ? (product.basePrice - product.discountPrice) / product.basePrice
-    : 0;
+  const previousPrice = previousProductPrice(product, price);
+  const discountRatio = previousPrice ? (previousPrice - price) / previousPrice : 0;
 
   let score = cpuScore;
   score += ram >= 16 ? 28 : ram >= 8 ? 20 : ram >= 6 ? 12 : ram >= 4 ? 7 : 0;
@@ -238,10 +242,6 @@ function matchesLaptopFilters(product: Product, filters: ProductFilterState): bo
   return true;
 }
 
-function productPrice(product: Product): number {
-  return product.discountPrice ?? product.basePrice;
-}
-
 function matchesPrice(product: Product, filters: ProductFilterState): boolean {
   const price = productPrice(product);
   return price >= filters.minPrice && price <= filters.maxPrice;
@@ -266,7 +266,7 @@ function matchesProductsPageFilters(
   const localizedName = `${product.name.ar} ${product.name.fr} ${product.name.en} ${productBrand}`.toLowerCase();
 
   if (filters.inStockOnly && product.stock <= 0) return false;
-  if (filters.onSaleOnly && !product.discountPrice) return false;
+  if (filters.onSaleOnly && previousProductPrice(product, productPrice(product)) === null) return false;
   if (filters.condition !== "all" && product.condition !== filters.condition) return false;
   if (filters.category !== "all" && productCategory !== filters.category) return false;
   if (ignoreLaptopGroup !== "brand" && filters.brand !== "all" && productBrand !== filters.brand) return false;
@@ -291,7 +291,7 @@ function matchesProductsPageFilters(
   return true;
 }
 
-const LAPTOP_CATEGORY_SLUGS = new Set(["Laptop", "laptop", "pcs", "PC", "ordinateurs"]);
+const LAPTOP_CATEGORY_SLUGS = new Set(["laptop", "laptops", "pcs", "pc", "ordinateurs"]);
 const BATTERY_FILTER_VALUES = new Set<ProductFilterState["battery"]>(["all", "good", "weak"]);
 const DEAL_FILTER_VALUES = new Set<ProductFilterState["deal"]>(["all", "bestValue", "powerDeal", "budget", "fast"]);
 
@@ -608,7 +608,7 @@ export function ProductsPage() {
   const { language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get("category") || "all";
-  const initialIsLaptopCategory = LAPTOP_CATEGORY_SLUGS.has(initialCategory);
+  const initialIsLaptopCategory = LAPTOP_CATEGORY_SLUGS.has(initialCategory.toLowerCase());
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -686,7 +686,7 @@ export function ProductsPage() {
     return () => { if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current); };
   }, [filters.search]);
 
-  const showLaptopFilters = LAPTOP_CATEGORY_SLUGS.has(filters.category);
+  const showLaptopFilters = LAPTOP_CATEGORY_SLUGS.has(filters.category.toLowerCase());
 
   const activeCategory = filters.category !== "all"
     ? categories.find((c) => c.slug === filters.category)

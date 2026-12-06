@@ -1,38 +1,40 @@
-import { ArrowDown, Banknote, BatteryCharging, Heart, Monitor, ShieldCheck, ShoppingCart, Star } from "lucide-react";
+import { AlertTriangle, Banknote, BatteryCharging, Heart, ImageOff, Monitor, ShieldCheck, ShoppingCart, Star } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "@/hooks/useApp";
 import type { Locale, Product } from "@/types";
 import { formatCurrency, getLocalizedText } from "@/utils/format";
 import { translate } from "@/utils/i18n";
+import { batteryCondition, defaultProductVariant, previousProductPrice, productPrice, productSpecs, productUsage, productWarnings, specKeys, weakBattery } from "@/utils/catalogPresentation";
 
-function extractLaptopSpecs(product: Product): { cpu?: string; ram?: string; storage?: string; screen?: string; gpu?: string; batteryBad?: boolean; batteryMentioned?: boolean; batteryGood?: boolean } | null {
+export function extractLaptopSpecs(product: Product): { cpu?: string; ram?: string; storage?: string; screen?: string; gpu?: string } | null {
   const nameText = `${product.name.ar || ""} ${product.name.fr || ""} ${product.name.en || ""}`;
-  const specs = (product.specifications as Record<string, string> | undefined) ?? {};
+  const specs = productSpecs(product);
 
-  // Pull screen from specs if present (handles 'ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©', 'Screen', 'Ecran', etc.)
-  const specScreenEntry = Object.entries(specs).find(([k]) => /ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|screen|ecran|inch|ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂµÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©/i.test(k));
+  // Pull screen from specs if present (handles 'الشاشة', 'Screen', 'Ecran', etc.)
+  const specScreenEntry = specs.find(([key]) => specKeys.screen.test(key));
   const specScreenText = specScreenEntry ? specScreenEntry[1] : "";
 
   // Pull CPU from specs if present
-  const specCpuEntry = Object.entries(specs).find(([k]) => /ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¬|cpu|processor/i.test(k));
+  const specCpuEntry = specs.find(([key]) => specKeys.cpu.test(key));
   const specCpuText = specCpuEntry ? specCpuEntry[1] : "";
 
   // Pull RAM from specs
-  const specRamEntry = Object.entries(specs).find(([k]) => /ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦|ram|mÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©moire|memory/i.test(k));
+  const specRamEntry = specs.find(([key]) => specKeys.ram.test(key));
   const specRamText = specRamEntry ? specRamEntry[1] : "";
 
   // Pull storage from specs
-  const specStorageEntry = Object.entries(specs).find(([k]) => /ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â®ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â²ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â |ssd|hdd|storage|disque/i.test(k));
+  const specStorageEntry = specs.find(([key]) => specKeys.storage.test(key));
   const specStorageText = specStorageEntry ? specStorageEntry[1] : "";
-  const specGpuEntry = Object.entries(specs).find(([k]) => /ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Âª|gpu|graphics|graphique|vga/i.test(k));
+  const specGpuEntry = specs.find(([key]) => specKeys.gpu.test(key));
   const specGpuText = specGpuEntry ? specGpuEntry[1] : "";
 
   // Full search text: name + all spec values
-  const specValues = Object.values(specs).join(" ");
-  const fullText = `${nameText} ${product.adminNote ?? ""} ${specValues}`;
+  const specValues = specs.map(([, value]) => value).join(" ");
+  const variant = defaultProductVariant(product);
 
-  // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ CPU extraction ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
-  let cpu: string | undefined;
+  // ── CPU extraction ──
+  let cpu = specCpuText || undefined;
   const cpuSourceText = `${specCpuText} ${nameText} ${specValues}`;
   const cpuMatch = cpuSourceText.match(/AMD\s+Ryzen\s*[3579]\s*(?:Pro\s*)?\d{4}[A-Z]*/i)
     || cpuSourceText.match(/Ryzen\s*[3579]\s*(?:Pro\s*)?\d{4}[A-Z]*/i)
@@ -54,27 +56,27 @@ function extractLaptopSpecs(product: Product): { cpu?: string; ram?: string; sto
     || cpuSourceText.match(/\bCeleron\b/i)
     || cpuSourceText.match(/\bPentium\b/i)
     || cpuSourceText.match(/\bAMD\b/i);
-  if (cpuMatch) {
+  if (cpuMatch && !cpu) {
     cpu = cpuMatch[0].replace(/\s+/g, " ").trim();
-    const genMatch = cpuSourceText.match(/(\d+)(?:e?m?e|th|ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨me|st|nd|rd)\s*(?:gÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©n?|gen)?/i);
-    if (genMatch) cpu += ` ${genMatch[1]}ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂµÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°`;
+    const genMatch = cpuSourceText.match(/(\d+)(?:e?m?e|th|ème|st|nd|rd)\s*(?:gén?|gen)?/i);
+    if (genMatch) cpu += ` ${genMatch[1]}ᵉ`;
   }
 
-  // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ RAM extraction ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
-  let ram: string | undefined;
-  const ramSourceText = specRamText || fullText;
+  // ── RAM extraction ──
+  let ram = variant?.ram || specRamText || undefined;
+  const ramSourceText = ram || nameText;
   const ramMatch = ramSourceText.match(/(\d+)\s*(?:GB|Go)\s*(?:RAM|DDR|LPDDR)/i)
     || ramSourceText.match(/RAM\s*[:\s]*(\d+)/i)
-    || ramSourceText.match(/(\d+)\s*(?:GB|Go)/i)
+    || (ram ? ramSourceText.match(/^(\d+)\s*(?:GB|Go)?(?:\s|$)/i) : null)
     || nameText.match(/(\d+)\/\d+/);
   if (ramMatch) {
     const val = parseInt(ramMatch[1]);
     if (val >= 2 && val <= 128) ram = `${val} GB`;
   }
 
-  // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ Storage extraction ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
-  let storage: string | undefined;
-  const storageSourceText = specStorageText || fullText;
+  // ── Storage extraction ──
+  let storage = variant?.storage || specStorageText || undefined;
+  const storageSourceText = storage || nameText;
   const storageMatch = storageSourceText.match(/(\d+(?:\.\d+)?)\s*(TB|To|GB|Go)?\s*(NVMe|NVM|SSD|HDD)/i)
     || storageSourceText.match(/(NVMe|NVM|SSD|HDD)\s*(\d+(?:\.\d+)?)\s*(TB|To|GB|Go)?/i)
     || nameText.match(/(\d+(?:\.\d+)?)\s*(TB|To|GB|Go)?\s*(NVMe|NVM|SSD|HDD)/i)
@@ -96,17 +98,17 @@ function extractLaptopSpecs(product: Product): { cpu?: string; ram?: string; sto
     }
   }
 
-  // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ Screen extraction ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
-  let screen: string | undefined;
+  // ── Screen extraction ──
+  let screen = specScreenText || undefined;
   const screenSourceText = specScreenText || nameText;
-  const screenMatch = screenSourceText.match(/(\d+\.?\d*)\s*(?:["''"ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢]|inch|pouces|ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂµÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©)/i)
-    || screenSourceText.match(/(\d+\.?\d*)[""']/i);
+  const screenMatch = screenSourceText.match(/(\d+(?:[.,]\d+)?)\s*-?\s*(?:["'’″]|inch|pouce|بوصة)/i)
+    || (screen ? screenSourceText.match(/^(\d{2}(?:[.,]\d+)?)\s*$/) : null);
   if (screenMatch) {
-    const val = parseFloat(screenMatch[1]);
-    if (val >= 10 && val <= 22) screen = `${val}"`;
+    const val = parseFloat(screenMatch[1].replace(",", "."));
+    if (!screen && val >= 10 && val <= 22) screen = `${val}"`;
   }
 
-  let gpu: string | undefined;
+  let gpu = specGpuText || undefined;
   const gpuSourceText = `${specGpuText} ${nameText} ${specValues}`;
   const gpuMatch = gpuSourceText.match(/NVIDIA\s+GeForce\s+[A-Z]*\s?\d{3,4}M?(?:\s*\d+\s*GB)?/i)
     || gpuSourceText.match(/GeForce\s+[A-Z]*\s?\d{3,4}M?(?:\s*\d+\s*GB)?/i)
@@ -117,25 +119,16 @@ function extractLaptopSpecs(product: Product): { cpu?: string; ram?: string; sto
     || gpuSourceText.match(/Intel\s+HD\s+\d{3,4}/i)
     || gpuSourceText.match(/Intel\s+HD\s+Graphics/i)
     || gpuSourceText.match(/ATI\s+Mobility\s+Radeon/i);
-  if (gpuMatch) {
+  if (gpuMatch && !gpu) {
     gpu = gpuMatch[0].replace(/\s+/g, " ").trim();
     if (/^GeForce/i.test(gpu)) gpu = `NVIDIA ${gpu}`;
     if (/^Radeon/i.test(gpu)) gpu = `AMD ${gpu}`;
   }
 
-  // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ Battery warning detection ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
-  const batEntry = Object.entries(specs).find(([k]) => /ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â·ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|battery|batery|batterie/i.test(k));
-  const batteryText = `${batEntry?.[1] ?? ""} ${fullText}`;
-  const batteryMentioned = /ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â·ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|battery|batery|batterie|battrire|batterire|baterie|batrie|\b\d{1,3}\s*%/i.test(batteryText);
-  const weakBatteryPattern = /ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´|ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â´|ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¶ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€šÃ‚ÂÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â³ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â·ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|mort|moyen|medium|faible|dead|lache|l[aÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢]che|0%|ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â |sans|bat(?:t)?er(?:y|ie|i|ire)?\s*(?:lache|l[aÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢]che|faible|weak|dead|moyen(?:ne)?|medium)/i;
-  const batteryBad = batEntry
-    ? weakBatteryPattern.test(batEntry[1])
-    : /ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â·ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â©|battery lache|batery lache|battrire lache|batterie lache|battery morte|sans batterie|faible batterie/i.test(fullText);
-  const batteryGood = !batteryBad && (!batteryMentioned || /bonne|good|excellent|ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯|ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â²|\b(?:7[5-9]|[89]\d|100)\s*%/i.test(batteryText));
-
-  if (!cpu && !ram && !storage && !screen && !gpu && !batteryBad && !batteryGood) return null;
-  return { cpu, ram, storage, screen, gpu, batteryBad, batteryMentioned, batteryGood };
+  if (!cpu && !ram && !storage && !screen && !gpu) return null;
+  return { cpu, ram, storage, screen, gpu };
 }
+
 function cpuLogo(cpu?: string): string | null {
   if (!cpu) return null;
   if (/ryzen\s*5/i.test(cpu)) return "/cpu-ryzen5.png";
@@ -147,7 +140,7 @@ function cpuLogo(cpu?: string): string | null {
   if (/pentium/i.test(cpu)) return "/cpu-pentium.png";
   if (/celeron/i.test(cpu)) return "/cpu-celeron.png";
   if (/amd|athlon/i.test(cpu)) return "/cpu-amd.png";
-  return "/cpu-intel.png";
+  return /intel|core|^i[3579]\b/i.test(cpu) ? "/cpu-intel.png" : null;
 }
 
 function fullCpuName(cpu?: string): string | undefined {
@@ -175,33 +168,9 @@ function cardCpuName(cpu?: string): string | undefined {
     .replace(/^Intel\s+/i, "")
     .replace(/^AMD\s+Ryzen/i, "Ryzen")
     .replace(/^AMD\s+/i, "")
-    .replace(/\s+\d+(?:st|nd|rd|th|e|eme|ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨me|ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂµÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°|ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚ÂµÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â°).*$/i, "")
+    .replace(/\s+\d+(?:st|nd|rd|th|e|eme|ème|ᵉ|áµ‰).*$/i, "")
+    .replace(/[\s–—-]+$/, "")
     .trim();
-}
-
-function cpuPerformanceHint(cpu?: string, language: Locale = "ar"): string | null {
-  const value = fullCpuName(cpu)?.toLowerCase() ?? "";
-  if (!value) return null;
-
-  if (/i7-(11|10)|i5-11|ryzen\s*5\s*(4|5|7)/i.test(value)) {
-    return language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â£ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¡ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â  ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â³ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¹" : language === "fr" ? "Performances rapides" : "Fast performance";
-  }
-  if (/i5-(10|8|7|6)|i7-[2345]|ryzen\s*5\s*3500/i.test(value)) {
-    return language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â£ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¡ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  i7 ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦" : language === "fr" ? "Proche d'un ancien i7" : "Close to an older i7";
-  }
-  if (/i5-[2345]|i3-[345]\d{3}m|i3-[345]\d{3}u/i.test(value)) {
-    return language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â£ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¡ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  i5 ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦" : language === "fr" ? "Proche d'un ancien i5" : "Close to an older i5";
-  }
-  if (/i3|a9|a10|a6|athlon/i.test(value)) {
-    return language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â£ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€šÃ‚ÂÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¶ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  Pentium ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â  Celeron" : language === "fr" ? "Mieux que Pentium/Celeron" : "Better than Pentium/Celeron";
-  }
-  if (/pentium/i.test(value)) {
-    return language === "ar" ? "ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â£ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€šÃ‚ÂÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¶ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  Celeron" : language === "fr" ? "Mieux que Celeron" : "Better than Celeron";
-  }
-  if (/celeron|e1|dual-core/i.test(value)) {
-    return language === "ar" ? "ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â±ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â³ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â© ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂªÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚ÂµÃƒÆ’Ã¢â€žÂ¢Ãƒâ€šÃ‚ÂÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â­" : language === "fr" ? "Pour ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tudes et navigation" : "For study and browsing";
-  }
-  return null;
 }
 
 function compactModelName(product: Product, brandName: string, specs: ReturnType<typeof extractLaptopSpecs>, language: Locale): string {
@@ -209,7 +178,7 @@ function compactModelName(product: Product, brandName: string, specs: ReturnType
   const rawName = names.find((name) => /[A-Za-z0-9]/.test(name)) || names[0] || brandName;
   const normalized = rawName
     .replace(/\s+/g, " ")
-    .replace(/[|]+/g, " ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ ")
+    .replace(/[|]+/g, " – ")
     .trim();
 
   const modelPatterns = [
@@ -233,27 +202,21 @@ function compactModelName(product: Product, brandName: string, specs: ReturnType
 
   for (const pattern of modelPatterns) {
     const match = normalized.match(pattern);
-    if (match?.[0]) return match[0].replace(/\s+[-ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ]\s*$/g, "").trim();
+    if (match?.[0]) return match[0].replace(/\s+[-–]\s*$/g, "").trim();
   }
 
-  const firstSegment = normalized.split(/\s+[ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ-]\s+|\s+\|\s+/)[0]?.trim();
+  const firstSegment = normalized.split(/\s+[–-]\s+|\s+\|\s+/)[0]?.trim();
   if (firstSegment && firstSegment.length > 4 && firstSegment.toLowerCase() !== brandName.toLowerCase()) {
-    return firstSegment.length > 34 ? `${firstSegment.slice(0, 31).trim()}...` : firstSegment;
+    return firstSegment;
   }
 
   const cpu = specs?.cpu ? ` ${specs.cpu}` : "";
   return `${brandName}${cpu}`.trim();
 }
 
-function explicitCpuHint(product: Product): string | null {
-  const specs = (product.specifications as Record<string, string> | undefined) ?? {};
-  const entry = Object.entries(specs).find(([key]) => /ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€šÃ‚ÂÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¦|ÃƒÆ’Ã¢â€žÂ¢Ãƒâ€¦Ã‚Â ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾|ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â£ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¡|equivalent|performance/i.test(key));
-  return entry?.[1]?.trim() || null;
-}
-
 function hasDedicatedGpu(gpu?: string): boolean {
   if (!gpu) return false;
-  return /nvidia|geforce|radeon|ati/i.test(gpu) && !/intel|ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â­ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â³ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¨ ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â§ÃƒÆ’Ã¢â€žÂ¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾ÃƒÆ’Ã‹Å“Ãƒâ€šÃ‚Â¬/i.test(gpu);
+  return /nvidia|geforce|radeon|ati/i.test(gpu) && !/intel|حسب المعالج/i.test(gpu);
 }
 
 function hasDoubleGraphics(product: Product, specs: ReturnType<typeof extractLaptopSpecs>): boolean {
@@ -266,7 +229,6 @@ function compactGpuName(gpu?: string): string | null {
   if (!gpu) return null;
   return gpu
     .replace(/Intel\s+HD\s+Graphics/i, "Intel HD")
-    .replace(/AMD\s+Radeon\s+Graphics.*/i, "AMD Radeon")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -276,33 +238,34 @@ function laptopUseCases(specs: ReturnType<typeof extractLaptopSpecs>, doubleGrap
   const cpu = fullCpuName(specs.cpu)?.toLowerCase() ?? "";
   const hasSsd = /ssd|nvme/i.test(specs.storage ?? "");
   const screenValue = parseFloat(specs.screen ?? "0") || 0;
-  const strongCpu = /i[57]-|ryzen\s*5|i3-8|i3-10|i3-11/i.test(cpu);
   const basicCpu = /celeron|pentium|e1|dual-core/i.test(cpu);
   const labels = {
-    study: language === "ar" ? "\u062f\u0631\u0627\u0633\u0629 \u0648\u062a\u0635\u0641\u062d" : language === "fr" ? "Etudes & navigation" : "Study & browsing",
-    daily: language === "ar" ? "\u0627\u0633\u062a\u062e\u062f\u0627\u0645 \u064a\u0648\u0645\u064a" : language === "fr" ? "Travail quotidien" : "Daily work",
-    graphics: language === "ar" ? "\u062a\u0635\u0645\u064a\u0645 \u0648\u0631\u0633\u0648\u0645\u0627\u062a" : language === "fr" ? "Design & graphisme" : "Design & graphics",
-    fast: language === "ar" ? "\u0641\u062a\u062d \u0633\u0631\u064a\u0639 \u0644\u0644\u0628\u0631\u0627\u0645\u062c" : language === "fr" ? "Ouverture rapide" : "Fast app opening",
-    large: language === "ar" ? "\u0634\u0627\u0634\u0629 \u0643\u0628\u064a\u0631\u0629" : language === "fr" ? "Grand ecran confortable" : "Large comfortable screen",
-    budget: language === "ar" ? "\u062e\u064a\u0627\u0631 \u0627\u0642\u062a\u0635\u0627\u062f\u064a" : language === "fr" ? "Choix economique" : "Budget choice",
+    study: language === "ar" ? "دراسة وتصفح" : language === "fr" ? "Etudes & navigation" : "Study & browsing",
+    daily: language === "ar" ? "عمل وبرامج يومية" : language === "fr" ? "Travail quotidien" : "Daily work",
+    graphics: language === "ar" ? "تصميم وبرامج رسومية" : language === "fr" ? "Design & graphisme" : "Design & graphics",
+    fast: language === "ar" ? "فتح سريع للبرامج" : language === "fr" ? "Ouverture rapide" : "Fast app opening",
+    large: language === "ar" ? "شاشة كبيرة مريحة" : language === "fr" ? "Grand ecran confortable" : "Large comfortable screen",
+    budget: language === "ar" ? "اختيار اقتصادي" : language === "fr" ? "Choix economique" : "Budget choice",
   };
 
   const result: string[] = [];
-  result.push(strongCpu || !basicCpu ? labels.daily : labels.study);
+  if (cpu) result.push(basicCpu ? labels.study : labels.daily);
   if (doubleGraphics || hasDedicatedGpu(specs.gpu)) result.push(labels.graphics);
   if (hasSsd) result.push(labels.fast);
   if (screenValue >= 17) result.push(labels.large);
   if (basicCpu && !hasSsd && result.length < 2) result.push(labels.budget);
-  return result.slice(0, 1);
+  return result;
 }
 
 export function ProductCard({ product, language }: { product: Product; language: Locale }) {
   const { isWishlisted, toggleWishlist } = useApp();
-  const price = product.discountPrice ?? product.basePrice;
+  const [unavailableImages, setUnavailableImages] = useState<Set<string>>(() => new Set());
+  const coverImage = product.images.find((image) => image && !unavailableImages.has(image));
+  const price = productPrice(product);
   const brandName = typeof product.brand === "string" ? product.brand : product.brand.name;
-  const hasDiscount = typeof product.discountPrice === "number" && product.discountPrice < product.basePrice;
+  const previousPrice = previousProductPrice(product, price);
+  const hasDiscount = previousPrice !== null;
   const discountPercent = hasDiscount ? Math.round(((product.basePrice - price) / product.basePrice) * 100) : 0;
-  const savings = hasDiscount ? Math.max(0, product.basePrice - price) : 0;
   const wishlisted = isWishlisted(product._id);
   const soldOut = product.stock <= 0 || !!product.isSoldOut;
   const lowStock = !soldOut && product.stock > 0 && product.stock <= 5;
@@ -314,9 +277,17 @@ export function ProductCard({ product, language }: { product: Product; language:
   const doubleGraphics = hasDoubleGraphics(product, laptopSpecs);
   const useCases = laptopUseCases(laptopSpecs, doubleGraphics, language);
   const gpuName = compactGpuName(laptopSpecs?.gpu);
+  const battery = batteryCondition(product, language);
+  const warnings = productWarnings(product, language).filter((note) => note !== battery);
+  const usage = productUsage(product, language);
+  const batteryLabel = weakBattery(battery ?? "")
+    ? (language === "ar" ? "بطارية ضعيفة" : language === "fr" ? "Batterie faible" : "Weak battery")
+    : (language === "ar" ? "البطارية" : language === "fr" ? "Batterie" : "Battery");
+  const recommendations = [...new Set(usage.length ? usage : useCases)];
+  const lastItem = language === "ar" ? "آخر قطعة" : language === "fr" ? "Dernière pièce" : "Last one";
 
   return (
-    <article className={`product-card group flex h-full min-w-0 flex-col overflow-hidden rounded-[1.25rem] border bg-white transition duration-200 ${
+    <article className={`product-card group relative flex h-full min-w-0 flex-col overflow-hidden rounded-[1.25rem] border bg-white transition duration-200 ${
       soldOut
         ? "border-slate-200 opacity-90"
         : isFeatured
@@ -337,14 +308,17 @@ export function ProductCard({ product, language }: { product: Product; language:
               ? "from-orange-50 via-white to-amber-50"
               : "from-slate-50 via-white to-orange-50/40"
         }`}>
-          <img
-            src={product.images[0]}
+          {coverImage ? <img
+            key={coverImage}
+            src={coverImage}
             alt={getLocalizedText(product.name, language)}
             loading="lazy"
+            decoding="async"
+            onError={() => setUnavailableImages((current) => new Set([...current, coverImage]))}
             className={`h-full w-full object-contain transition duration-300 group-hover:scale-[1.03] ${
               soldOut ? "opacity-40 grayscale" : ""
             }`}
-          />
+          /> : <div className="grid h-full place-items-center text-slate-400"><ImageOff aria-hidden="true" /></div>}
 
           {soldOut ? (
             <div className="absolute inset-0 z-10 grid place-items-center bg-slate-950/10">
@@ -354,68 +328,47 @@ export function ProductCard({ product, language }: { product: Product; language:
             </div>
           ) : null}
 
-          <div className="absolute inset-x-2 top-2 z-20 flex items-start justify-between gap-2">
+          <div dir="ltr" className="pointer-events-none absolute right-2 top-2 z-20 flex justify-end">
             {!soldOut && (hasDiscount ? (
               <span className="inline-flex items-center rounded-lg bg-orange-500 px-2 py-1 text-[10px] font-black text-white shadow-sm">
                 -{discountPercent}%
-              </span>
-            ) : lowStock ? (
-              <span className="inline-flex items-center rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-black text-white shadow-sm">
-                {product.stock === 1
-                  ? (language === "ar" ? "\u0622\u062e\u0631 \u0642\u0637\u0639\u0629" : language === "fr" ? "Dernière pièce" : "Last one")
-                  : language === "ar" ? `\u0645\u062a\u0628\u0642\u064a ${product.stock}` : language === "fr" ? `${product.stock} restantes` : `${product.stock} left`}
               </span>
             ) : isFeatured ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2 py-1 text-[10px] font-black text-slate-950">
                 <Star className="h-3 w-3 fill-current" />
                 {language === "ar" ? "\u0645\u0645\u064a\u0632" : language === "fr" ? "Sélection" : "Featured"}
               </span>
-            ) : <span aria-hidden="true" />)}
+            ) : null)}
 
-            <button
-              type="button"
-              onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleWishlist(product._id); }}
-              aria-label={translate(language, wishlisted ? "wishlistRemove" : "wishlistAdd")}
-              className={`ms-auto grid h-8 w-8 place-items-center rounded-lg border shadow-sm backdrop-blur transition ${
-                wishlisted
-                  ? "border-rose-500 bg-rose-500 text-white"
-                  : "border-white/80 bg-white/90 text-slate-500 hover:border-rose-200 hover:bg-white hover:text-rose-500"
-              }`}
-            >
-              <Heart className={`h-4 w-4 ${wishlisted ? "fill-current" : ""}`} />
-            </button>
           </div>
 
-          {product.condition === "USED" && !soldOut ? (
-            <span className="absolute bottom-2 start-2 z-10 rounded-md bg-slate-950/85 px-2 py-1 text-[9px] font-black text-white">
-              {translate(language, "productConditionUsed")}
-            </span>
-          ) : null}
         </div>
 
         {/* Compact product information */}
-        <div className="flex flex-1 flex-col p-2.5 sm:p-3">
+        <div className="flex flex-1 flex-col p-2 sm:p-3">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-[9px] font-black uppercase tracking-[0.16em] text-slate-400">{brandName}</span>
+            {product.condition === "USED" ? <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-600">{language === "ar" ? "مستعمل" : language === "fr" ? "Occasion" : "Used"}</span> : null}
+            {isFeatured && hasDiscount ? <Star className="size-3 shrink-0 fill-orange-500 text-orange-500" aria-label={language === "ar" ? "مميز" : language === "fr" ? "Sélection" : "Featured"} /> : null}
             {product.isEuropean ? (
               <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[9px] font-black text-blue-700">EU</span>
             ) : null}
           </div>
 
-          <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] text-[13px] font-extrabold leading-5 text-slate-950 sm:text-sm">
+          <h3 dir="auto" className="mt-0.5 line-clamp-2 text-start text-[13px] font-semibold leading-snug break-words text-slate-950 sm:text-sm" title={modelTitle}>
             {modelTitle}
           </h3>
 
-          {displayCpu ? (
-            <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1.5 ring-1 ring-slate-100">
+          {displayCpu || gpuName ? (
+            <div className="mt-1.5 flex min-w-0 items-center gap-1.5 rounded-lg bg-slate-50 px-1.5 py-1 ring-1 ring-slate-100">
               {cpuLogo(displayCpu) ? (
                 <span className="grid h-6 w-6 shrink-0 place-items-center overflow-hidden rounded-md bg-white p-0.5">
                   <img src={cpuLogo(displayCpu) ?? ""} alt={displayCpu} loading="lazy" className="h-full w-full object-contain" />
                 </span>
               ) : null}
               <div className="min-w-0">
-                <div dir="ltr" className="truncate text-[11px] font-extrabold leading-4 text-slate-800">{displayCpu}</div>
-                {gpuName ? <div dir="ltr" className="truncate text-[9px] font-semibold leading-3 text-slate-500">{gpuName}</div> : null}
+                {displayCpu ? <div dir="auto" className="text-start [overflow-wrap:anywhere] text-[11px] font-bold leading-4 text-slate-800">{displayCpu}</div> : null}
+                {gpuName ? <div dir="auto" className="text-start [overflow-wrap:anywhere] text-[10px] font-semibold leading-3 text-slate-600">{gpuName}</div> : null}
               </div>
             </div>
           ) : null}
@@ -429,16 +382,6 @@ export function ProductCard({ product, language }: { product: Product; language:
                   <Monitor className="h-2.5 w-2.5" />{laptopSpecs.screen}
                 </span>
               ) : null}
-              {laptopSpecs.batteryMentioned ? (
-                <span className={`spec-chip inline-flex items-center gap-0.5 ${
-                  laptopSpecs.batteryBad ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"
-                }`}>
-                  <BatteryCharging className="h-2.5 w-2.5" />
-                  {laptopSpecs.batteryBad
-                    ? (language === "ar" ? "\u0628\u0637\u0627\u0631\u064a\u0629 \u0636\u0639\u064a\u0641\u0629" : language === "fr" ? "Batterie faible" : "Weak battery")
-                    : (language === "ar" ? "\u0628\u0637\u0627\u0631\u064a\u0629 \u062c\u064a\u062f\u0629" : language === "fr" ? "Bonne batterie" : "Good battery")}
-                </span>
-              ) : null}
               {doubleGraphics ? (
                 <span className="spec-chip bg-violet-50 text-violet-700">
                   {language === "ar" ? "\u0628\u0637\u0627\u0642\u062a\u0627 \u0631\u0633\u0648\u0645\u0627\u062a" : language === "fr" ? "Double graphique" : "Dual graphics"}
@@ -447,30 +390,41 @@ export function ProductCard({ product, language }: { product: Product; language:
             </div>
           ) : null}
 
-          {useCases.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {useCases.map((useCase) => (
-                <span key={useCase} className="rounded-md bg-slate-50 px-1.5 py-1 text-[9px] font-bold leading-3 text-slate-500 ring-1 ring-slate-100">
-                  {useCase}
-                </span>
-              ))}
+          {battery ? (
+            <div className={`mt-1.5 flex items-start gap-1 text-[11px] leading-snug ${weakBattery(battery) ? "font-semibold text-rose-700" : "text-slate-700"}`}>
+              <BatteryCharging aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+              <span className="[overflow-wrap:anywhere]">{batteryLabel} · <bdi>{battery}</bdi></span>
             </div>
           ) : null}
+          {warnings.length ? (
+            <ul className="mt-1.5 space-y-0.5 text-[11px] leading-snug font-medium text-amber-900">
+              {warnings.map((note) => (
+                <li key={note} className="flex items-start gap-1">
+                  <AlertTriangle aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-amber-700" />
+                  <span dir="auto" className="[overflow-wrap:anywhere]">{note}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {recommendations.length ? (
+            <p className="mt-1.5 text-[11px] leading-snug text-slate-600 [overflow-wrap:anywhere]">
+              {recommendations.map((use, index) => <span key={use}>{index > 0 ? " · " : ""}<bdi>{use}</bdi></span>)}
+            </p>
+          ) : null}
 
-          <div className="mt-2 flex min-h-5 items-center justify-between gap-2 text-[10px] font-bold">
-            <span className={`inline-flex min-w-0 items-center gap-1 truncate ${
+          <div className="mt-1.5 flex min-h-5 items-center justify-between gap-2 text-[10px] font-bold">
+            <span className={`inline-flex min-w-0 items-center gap-1 ${
               soldOut ? "text-slate-400" : product.stock <= 2 ? "text-rose-600" : lowStock ? "text-orange-600" : "text-emerald-700"
             }`}>
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
               {soldOut
                 ? translate(language, "productSoldOut")
                 : product.stock === 1
-                  ? (language === "ar" ? "\u0622\u062e\u0631 \u0642\u0637\u0639\u0629" : language === "fr" ? "Dernière pièce" : "Last one")
+                  ? lastItem
                   : product.stock <= 5
                     ? language === "ar" ? `\u0645\u062a\u0628\u0642\u064a ${product.stock}` : language === "fr" ? `${product.stock} restantes` : `${product.stock} left`
                     : translate(language, "productInStock")}
             </span>
-            {!soldOut ? <span className="shrink-0 text-slate-400">{product.stock} {language === "ar" ? "\u0645\u062a\u0627\u062d" : language === "fr" ? "dispo." : "available"}</span> : null}
           </div>
 
           {!soldOut ? (
@@ -480,43 +434,37 @@ export function ProductCard({ product, language }: { product: Product; language:
             </div>
           ) : null}
 
-          <div className="mt-auto border-t border-slate-100 pt-2.5">
-            <div className="flex items-center justify-between gap-2">
-              {hasDiscount ? (
-                <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-700">
-                  <ArrowDown className="h-3 w-3" strokeWidth={3} />
-                  {language === "ar" ? "\u0633\u0639\u0631 \u0623\u0642\u0644" : language === "fr" ? "Prix réduit" : "Lower price"}
-                </span>
-              ) : (
-                <span className="text-[10px] font-bold text-slate-400">
-                  {language === "ar" ? "\u0633\u0639\u0631 \u0627\u0644\u0628\u064a\u0639" : language === "fr" ? "Prix" : "Price"}
-                </span>
-              )}
-              {hasDiscount ? <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">-{discountPercent}%</span> : null}
-            </div>
-            <div dir="ltr" className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div dir="ltr" className="mt-auto pt-1.5">
+            <div className="flex items-baseline">
               <span className={`text-[1.35rem] font-black leading-none tracking-tight sm:text-2xl ${
                 soldOut ? "text-slate-400" : "text-slate-950"
               }`}>{formatCurrency(price, language)}</span>
-              {hasDiscount ? <span className="text-[10px] font-bold text-slate-400 line-through">{formatCurrency(product.basePrice, language)}</span> : null}
             </div>
-            {hasDiscount ? (
-              <div className="mt-1 text-[10px] font-semibold text-emerald-700">
-                {language === "ar" ? `\u062a\u0648\u0641\u0631 ${formatCurrency(savings, language)}` : language === "fr" ? `Vous économisez ${formatCurrency(savings, language)}` : `You save ${formatCurrency(savings, language)}`}
-              </div>
-            ) : null}
+            <div className="min-h-4 text-[11px] font-semibold leading-4 text-slate-500">
+              {previousPrice !== null ? <del>{formatCurrency(previousPrice, language)}</del> : null}
+            </div>
           </div>
 
-          <div className={`mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition active:scale-[0.98] ${
+          <div className={`mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-1.5 py-2 text-center text-xs font-bold transition active:scale-[0.98] ${
             soldOut
               ? "bg-slate-100 text-slate-400"
-              : "bg-orange-500 text-white shadow-sm group-hover:bg-orange-600 group-hover:shadow-md"
+              : "purchase-button"
           }`}>
             {!soldOut ? <ShoppingCart className="h-4 w-4" /> : null}
             {soldOut ? translate(language, "productSoldOut") : translate(language, "productBuyNow")}
           </div>
         </div>
       </Link>
+      <button
+        type="button"
+        onClick={() => toggleWishlist(product._id)}
+        aria-label={translate(language, wishlisted ? "wishlistRemove" : "wishlistAdd")}
+        aria-pressed={wishlisted}
+        className={"absolute left-2 top-2 z-20 grid size-8 place-items-center rounded-lg border shadow-sm transition-colors " +
+          (wishlisted ? "border-rose-500 bg-rose-500 text-white" : "border-slate-100 bg-white/95 text-slate-600 hover:text-rose-600")}
+      >
+        <Heart className={wishlisted ? "size-4 fill-current" : "size-4"} aria-hidden="true" />
+      </button>
     </article>
   );
 }

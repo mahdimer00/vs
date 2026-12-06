@@ -308,12 +308,14 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
   const selectClass = (id: string) =>
     `field-select field-input-icon transition ${invalidField === id ? "border-rose-500 ring-2 ring-rose-200" : ""}`;
 
+  const showOrderBar = isHighIntent && !submitInView && !submitting && !orderSubmitted && !showOtpModal;
+
   return (
-    <>
-    <div className="mt-6 space-y-4 overflow-hidden rounded-[2rem] border-2 border-teal-200 bg-gradient-to-b from-teal-50/60 to-white shadow-[0_8px_32px_rgba(20,184,166,0.14)]">
+    <div className={showOrderBar ? "has-order-bar" : undefined}>
+    <div className="mt-3 space-y-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
 
       {/* Top banner — ZR Express + cash on delivery */}
-      <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-teal-700 to-emerald-700 px-5 py-3">
+      <div className="flex items-center justify-between gap-2 bg-emerald-800 px-3 py-2">
         <div className="flex items-center gap-2 text-white">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/20">
             <svg viewBox="0 0 40 40" fill="none" className="h-5 w-5" xmlns="http://www.w3.org/2000/svg">
@@ -340,7 +342,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
         </div>
       </div>
 
-      <div className="space-y-4 p-5">
+      <div className="space-y-4 p-2.5 sm:p-4">
 
       {/* Header */}
       <div className="flex items-center gap-3">
@@ -623,7 +625,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
         type="button"
         disabled={submitting || orderSubmitted}
         onClick={() => void submit()}
-        className={`flex w-full items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 px-6 py-5 text-base font-bold text-white shadow-[0_10px_30px_rgba(20,184,166,0.4)] transition hover:from-teal-500 hover:to-emerald-500 active:scale-[0.98] disabled:opacity-60 ${isFormComplete && !submitting ? "ring-4 ring-teal-300/60" : ""}`}
+        className="purchase-button flex w-full items-center justify-between gap-3 px-3 py-2 text-sm font-bold"
       >
         <span className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5" />
@@ -675,8 +677,8 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
     )}
 
     {/* Sticky floating CTA — appears when submit button scrolls out of view and user has shown intent */}
-    {isHighIntent && !submitInView && !submitting && !orderSubmitted && (
-      <div className="fixed bottom-0 inset-x-0 z-40 px-4 pb-4 pt-6 bg-gradient-to-t from-slate-950/70 via-slate-950/30 to-transparent pointer-events-none">
+    {showOrderBar && (
+      <div className="mobile-purchase-bar lg:hidden">
         <button
           type="button"
           onClick={() => {
@@ -689,7 +691,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
               else { submitBtnRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }
             }
           }}
-          className="pointer-events-auto flex w-full items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 px-5 py-4 text-sm font-bold text-white shadow-[0_-8px_32px_rgba(20,184,166,0.5)] transition active:scale-[0.98]"
+          className="purchase-button flex w-full items-center justify-between gap-2 px-2.5 py-1 text-xs font-bold"
         >
           <span className="flex items-center gap-2">
             {isFormComplete ? <Zap className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
@@ -742,6 +744,6 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
         </div>
       </div>
     )}
-    </>
+    </div>
   );
 }
