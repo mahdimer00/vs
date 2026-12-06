@@ -4,6 +4,7 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  NPM_FLAGS = "--include=dev"
   VITE_META_PIXEL_ID = "1523187746118483"
 
 # Block credential/config scanners — return 404 immediately, no SPA fallback
