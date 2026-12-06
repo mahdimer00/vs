@@ -257,7 +257,11 @@ function laptopUseCases(specs: ReturnType<typeof extractLaptopSpecs>, doubleGrap
   return result;
 }
 
-export function ProductCard({ product, language }: { product: Product; language: Locale }) {
+export function ProductCard({ product, language, showConditionNotes = true }: {
+  product: Product;
+  language: Locale;
+  showConditionNotes?: boolean;
+}) {
   const { isWishlisted, toggleWishlist } = useApp();
   const [unavailableImages, setUnavailableImages] = useState<Set<string>>(() => new Set());
   const coverImage = product.images.find((image) => image && !unavailableImages.has(image));
@@ -278,7 +282,7 @@ export function ProductCard({ product, language }: { product: Product; language:
   const useCases = laptopUseCases(laptopSpecs, doubleGraphics, language);
   const gpuName = compactGpuName(laptopSpecs?.gpu);
   const battery = batteryCondition(product, language);
-  const warnings = productWarnings(product, language).filter((note) => note !== battery);
+  const warnings = showConditionNotes ? productWarnings(product, language).filter((note) => note !== battery) : [];
   const usage = productUsage(product, language);
   const batteryLabel = weakBattery(battery ?? "")
     ? (language === "ar" ? "بطارية ضعيفة" : language === "fr" ? "Batterie faible" : "Weak battery")

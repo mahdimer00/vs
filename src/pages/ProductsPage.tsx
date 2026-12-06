@@ -1022,7 +1022,13 @@ export function ProductsPage() {
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
             {displayedProducts.map((product, index) => (
               <Fragment key={product._id}>
-                <ProductCard product={product} language={language} />
+                <ProductCard
+                  product={product}
+                  language={language}
+                  showConditionNotes={!showLaptopFilters && !LAPTOP_CATEGORY_SLUGS.has(
+                    (typeof product.category === "string" ? product.category : product.category.slug).toLowerCase()
+                  )}
+                />
                 {showLaptopFilters && index === laptopRequestInsertAfter ? (
                   <LaptopRequestCard language={language} compact />
                 ) : null}

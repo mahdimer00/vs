@@ -378,6 +378,9 @@ export function ProductDetailsPage() {
   const fallbackSpecs = extractLaptopSpecs(product);
   const usage = productUsage(product, language);
   const showPurchaseBar = !adminSoldOut && !localPickupOnly && stock > 0 && !showDirectForm;
+  const orderActionLabel = siteSettings?.directOrderMode
+    ? (language === "ar" ? "أتمم الطلب" : language === "fr" ? "Commander" : "Order now")
+    : translate(language, "productBuyNow");
   const batteryLabel = weakBattery(battery ?? "")
     ? (language === "ar" ? "بطارية ضعيفة" : language === "fr" ? "Batterie faible" : "Weak battery")
     : (language === "ar" ? "البطارية" : language === "fr" ? "Batterie" : "Battery");
@@ -930,7 +933,7 @@ export function ProductDetailsPage() {
                     className="purchase-button mt-4 flex w-full items-center justify-center gap-2 px-3 py-2 text-sm font-bold"
                   >
                     <ShoppingCart aria-hidden="true" className="size-4 shrink-0" />
-                    {translate(language, "productBuyNow")}
+                    {orderActionLabel}
                   </button>
                 ) : (
                   <DirectOrderForm
@@ -1458,7 +1461,7 @@ export function ProductDetailsPage() {
               className="purchase-button flex items-center justify-center gap-1.5 px-2.5 text-center text-xs font-bold"
             >
               <ShoppingCart aria-hidden="true" className="size-4 shrink-0" />
-              {translate(language, "productBuyNow")}
+              {orderActionLabel}
             </button>
           </div>
         </div>

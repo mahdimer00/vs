@@ -3,7 +3,7 @@
  * Enabled by siteSettings.directOrderMode toggle in admin.
  * No cart, no OTP, no navigation — order placed directly on product page.
  */
-import { AlertTriangle, Building2, Check, CheckCircle2, ChevronRight, Home, Lock, MapPin, MapPinned, Phone, PhoneCall, ShieldCheck, Truck, UserRound, Zap } from "lucide-react";
+import { AlertTriangle, Building2, Check, CheckCircle2, Home, Lock, MapPin, MapPinned, Phone, PhoneCall, ShieldCheck, Truck, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useNavigate } from "react-router-dom";
 import { IconField } from "@/components/IconField";
@@ -55,12 +55,11 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
   const [discount, setDiscount] = useState(0);
   // Track which fields the user has touched (to show errors only after interaction)
   const [touched, setTouched] = useState<Set<string>>(new Set());
-  const [submitInView, setSubmitInView] = useState(true);
+  const [keyboardInset, setKeyboardInset] = useState(0);
   const [orderSubmitted, setOrderSubmitted] = useState(false);
 
   const partialLeadFiredRef = useRef(false);
   const partialLeadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const submitBtnRef = useRef<HTMLButtonElement>(null);
 
   const touch = (field: string) => setTouched((prev) => { const s = new Set(prev); s.add(field); return s; });
 
@@ -83,16 +82,6 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
     if (!touched.has("address")) return "";
     if (address.trim().length < 5) return language === "ar" ? "أدخل العنوان بالتفصيل (على الأقل 5 أحرف)" : "Enter full address (5+ chars)";
     return "";
-  })();
-
-  // Is every field valid — used for the floating submit button
-  const isFormComplete = (() => {
-    const parts = fullName.trim().split(/\s+/).filter(Boolean);
-    return parts.length >= 2 &&
-      parts.every(p => p.length >= 2) &&
-      phonePattern.test(phone.trim()) &&
-      commune.trim().length > 0 &&
-      address.trim().length >= 5;
   })();
 
   const price = variant.price * quantity;
@@ -132,7 +121,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
     }
   }, [phoneValid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Derived: name and phone validity (outside isFormComplete for reuse)
+  // Form progress and partial lead capture
   const nameParts = fullName.trim().split(/\s+/).filter(Boolean);
   const nameValid = nameParts.length >= 2 && nameParts.every((p) => p.length >= 2);
   const isHighIntent = nameValid && phoneValid;
@@ -168,13 +157,20 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
     return () => { if (partialLeadTimerRef.current) clearTimeout(partialLeadTimerRef.current); };
   }, [isHighIntent]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Observe submit button visibility for sticky CTA
   useEffect(() => {
-    const el = submitBtnRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(([entry]) => setSubmitInView(entry.isIntersecting), { threshold: 0.5 });
-    observer.observe(el);
-    return () => observer.disconnect();
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const updateInset = () => {
+      const inset = viewport.scale === 1 ? window.innerHeight - viewport.height - viewport.offsetTop : 0;
+      setKeyboardInset(Math.max(0, Math.round(inset)));
+    };
+    viewport.addEventListener("resize", updateInset);
+    viewport.addEventListener("scroll", updateInset);
+    updateInset();
+    return () => {
+      viewport.removeEventListener("resize", updateInset);
+      viewport.removeEventListener("scroll", updateInset);
+    };
   }, []);
 
   // Load wilayas + ZR territories once
@@ -241,9 +237,6 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
     const err = validate();
     if (err) {
       setErrorMessage(err);
-      setTimeout(() => {
-        document.getElementById("dof-error")?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 80);
       return;
     }
 
@@ -308,7 +301,9 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
   const selectClass = (id: string) =>
     `field-select field-input-icon transition ${invalidField === id ? "border-rose-500 ring-2 ring-rose-200" : ""}`;
 
-  const showOrderBar = isHighIntent && !submitInView && !submitting && !orderSubmitted && !showOtpModal;
+  const showOrderBar = !orderSubmitted && !showOtpModal && blocker.state !== "blocked";
+  const submitLabel = submitting ? translate(language, "checkoutSubmitting")
+    : language === "ar" ? "أتمم الطلب" : language === "fr" ? "Confirmer la commande" : "Complete order";
 
   return (
     <div className={showOrderBar ? "has-order-bar" : undefined}>
@@ -618,26 +613,6 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
         </div>
       )}
 
-      {/* Submit */}
-      <button
-        ref={submitBtnRef}
-        id="dof-submit-btn"
-        type="button"
-        disabled={submitting || orderSubmitted}
-        onClick={() => void submit()}
-        className="purchase-button flex w-full items-center justify-between gap-3 px-3 py-2 text-sm font-bold"
-      >
-        <span className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5" />
-          {submitting
-            ? (language === "ar" ? "جارٍ الإرسال..." : "Sending...")
-            : (language === "ar" ? "أتمم الطلب الآن" : language === "fr" ? "Confirmer la commande" : "Place order now")}
-        </span>
-        <span className="rounded-xl bg-white/20 px-3 py-1.5 text-sm font-extrabold">
-          {formatCurrency(total, language)}
-        </span>
-      </button>
-
       {/* Final trust row */}
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="flex flex-col items-center gap-1 rounded-xl bg-slate-50 px-2 py-2">
@@ -676,34 +651,23 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
       />
     )}
 
-    {/* Sticky floating CTA — appears when submit button scrolls out of view and user has shown intent */}
     {showOrderBar && (
-      <div className="mobile-purchase-bar lg:hidden">
+      <div className="mobile-purchase-bar order-purchase-bar" style={keyboardInset > 0 ? { bottom: keyboardInset } : undefined}>
         <button
+          id="dof-submit-btn"
           type="button"
-          onClick={() => {
-            if (isFormComplete) {
-              void submit();
-            } else {
-              const firstEmpty = !commune.trim() ? "dof-commune" : "dof-address";
-              const el = document.getElementById(firstEmpty);
-              if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.focus(); }
-              else { submitBtnRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }
-            }
-          }}
-          className="purchase-button flex w-full items-center justify-between gap-2 px-2.5 py-1 text-xs font-bold"
+          disabled={submitting}
+          aria-busy={submitting}
+          onClick={() => void submit()}
+          className="purchase-button flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-bold lg:text-base"
         >
-          <span className="flex items-center gap-2">
-            {isFormComplete ? <Zap className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
-            <span>
-              {isFormComplete
-                ? (language === "ar" ? "أتمم الطلب الآن" : "Place order now")
-                : (language === "ar" ? `أكمل الحقول المتبقية (${4 - completedCount})` : `Complete remaining fields (${4 - completedCount})`)}
-            </span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <ShieldCheck aria-hidden="true" className="size-4 shrink-0" />
+            <span>{submitLabel}</span>
           </span>
-          <span className="shrink-0 rounded-xl bg-white/20 px-3 py-1 text-sm font-extrabold">
+          <bdi className="shrink-0 rounded-lg bg-white/35 px-2 py-1 text-sm font-bold tabular-nums">
             {formatCurrency(total, language)}
-          </span>
+          </bdi>
         </button>
       </div>
     )}

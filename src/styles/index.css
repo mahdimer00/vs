@@ -247,11 +247,35 @@
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
   }
 
+  .order-purchase-bar {
+    @apply shadow-[0_-4px_20px_rgba(15,23,42,0.12)];
+  }
+
+  .store-layout:has(.has-order-bar) {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+
+  .store-layout:has(.has-order-bar) .store-toasts {
+    bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+
+  @media (width >= 64rem) {
+    .order-purchase-bar {
+      @apply inset-x-auto end-4 bottom-4 w-96 rounded-2xl border p-2 shadow-[0_6px_24px_rgba(15,23,42,0.13)];
+    }
+  }
+
+  @media (width >= 90rem) {
+    .store-layout:has(.has-order-bar) .store-whatsapp {
+      bottom: calc(5rem + env(safe-area-inset-bottom));
+    }
+  }
+
   @media (width < 64rem) {
-    .store-layout:has(.has-purchase-bar, .has-order-bar) {
+    .store-layout:has(.has-purchase-bar) {
       padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
     }
-    .store-layout:has(.has-purchase-bar, .has-order-bar) .store-toasts {
+    .store-layout:has(.has-purchase-bar) .store-toasts {
       bottom: calc(4.5rem + env(safe-area-inset-bottom));
     }
   }
