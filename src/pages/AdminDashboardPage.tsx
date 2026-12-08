@@ -116,6 +116,7 @@ import type {
 import { ADMIN_PERMISSIONS } from "@/types";
 import { formatCurrency, formatDate, getLocalizedText } from "@/utils/format";
 import { translate, type TranslationKey } from "@/utils/i18n";
+import { formatOrderCallbackWindow } from "@/utils/orderCallback";
 
 const ZR_STATE_AR: Record<string, string> = {
   "order received": "تم استلام الطلب",
@@ -5852,6 +5853,11 @@ export function AdminDashboardPage() {
                           >
                             {order.customer.phone}
                           </a>
+                          {order.customer.callbackWindow ? (
+                            <div className="mt-1 text-xs font-semibold text-orange-800">
+                              {translate(language, "orderCallbackPreferred")} <bdi dir="ltr" className="whitespace-nowrap">{formatOrderCallbackWindow(order.customer.callbackWindow)}</bdi>
+                            </div>
+                          ) : null}
                         </td>
                         <td className="py-3.5">
                           <StatusBadge label={order.status} language={language} />

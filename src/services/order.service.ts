@@ -1,5 +1,6 @@
 import { apiRequest } from "@/services/apiClient";
 import type { DeliveryType, Order } from "@/types";
+import type { OrderCallbackWindow } from "@/utils/orderCallback";
 
 export const orderService = {
   createOrder(payload: {
@@ -10,6 +11,7 @@ export const orderService = {
       wilayaCode: string;
       commune: string;
       address: string;
+      callbackWindow?: OrderCallbackWindow;
     };
     items: Array<{ productId: string; variantId: string; quantity: number }>;
     deliveryType: DeliveryType;

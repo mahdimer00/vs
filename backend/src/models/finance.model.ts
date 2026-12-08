@@ -63,6 +63,7 @@ const storeSaleSchema = new Schema(
     notes: String,
     date: { type: Date, default: Date.now },
     productId: { type: Schema.Types.ObjectId, ref: "Product" },
+    stockDeducted: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

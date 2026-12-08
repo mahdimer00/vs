@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { EmptyState } from "@/components/EmptyState";
 import { IconField } from "@/components/IconField";
+import { OrderCallbackSelect } from "@/components/OrderCallbackSelect";
 import { OrderSummaryCard } from "@/components/OrderSummaryCard";
 import { Seo } from "@/components/Seo";
 import { useApp } from "@/hooks/useApp";
@@ -21,6 +22,7 @@ import { trackFunnelStep, trackCheckoutError, trackFormValidationError } from "@
 import { sentrySetUser } from "@/utils/sentry";
 import { clarityTag } from "@/utils/clarity";
 import { getOrCreateExternalId } from "@/utils/externalId";
+import { isOrderCallbackWindow, type OrderCallbackWindow } from "@/utils/orderCallback";
 import { OtpVerifyModal } from "@/components/OtpVerifyModal";
 
 const phonePattern = /^(05|06|07)\d{8}$/;
@@ -38,6 +40,7 @@ export function CheckoutPage() {
   const [communeOther, setCommuneOther] = useState(false);
   const [address, setAddress] = useState("");
   const [deliveryNotes, setDeliveryNotes] = useState("");
+  const [callbackWindow, setCallbackWindow] = useState<OrderCallbackWindow | "">("");
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("DESK_PICKUP");
   const [promoCode, setPromoCode] = useState("");
   const [appliedPromoCode, setAppliedPromoCode] = useState("");
@@ -50,6 +53,7 @@ export function CheckoutPage() {
   const [email, setEmail] = useState("");
   const [zrTerritories, setZrTerritories] = useState<ZRTerritory[]>([]);
   const formStartTimeRef = useRef<number>(Date.now());
+  const submittingRef = useRef(false);
   const [selectedZrTerritory, setSelectedZrTerritory] = useState<ZRTerritory | null>(null);
 
   const [manualConfirm, setManualConfirm] = useState(false);
@@ -82,6 +86,7 @@ export function CheckoutPage() {
         commune: string;
         communeOther: boolean;
         address: string;
+        callbackWindow: OrderCallbackWindow;
         deliveryType: DeliveryType;
       }>;
       setFullName(draft.fullName || [draft.firstName, draft.lastName].filter(Boolean).join(" ").trim() || "");
@@ -90,6 +95,7 @@ export function CheckoutPage() {
       setCommune(draft.commune || "");
       setCommuneOther(Boolean(draft.communeOther));
       setAddress(draft.address || "");
+      setCallbackWindow(isOrderCallbackWindow(draft.callbackWindow) ? draft.callbackWindow : "");
       setDeliveryType(draft.deliveryType || "DESK_PICKUP");
     } catch {
       window.localStorage.removeItem(checkoutDraftKey);
@@ -120,9 +126,9 @@ export function CheckoutPage() {
   useEffect(() => {
     window.localStorage.setItem(
       checkoutDraftKey,
-      JSON.stringify({ fullName, phone, wilayaCode, commune, communeOther, address, deliveryType }),
+      JSON.stringify({ fullName, phone, wilayaCode, commune, communeOther, address, deliveryType, callbackWindow }),
     );
-  }, [address, commune, communeOther, deliveryType, fullName, phone, wilayaCode]);
+  }, [address, callbackWindow, commune, communeOther, deliveryType, fullName, phone, wilayaCode]);
 
   // Load available OTP channels once
   useEffect(() => {
@@ -157,18 +163,6 @@ export function CheckoutPage() {
       if (otpTimerRef.current) clearInterval(otpTimerRef.current);
     }
   }, [phone, verifiedPhone]);
-
-  // Auto-submit after OTP verified inside the popup modal
-  const isPhoneVerifiedRef = useRef(false);
-  useEffect(() => {
-    const justVerified = Boolean(phoneVerificationToken) && !isPhoneVerifiedRef.current;
-    isPhoneVerifiedRef.current = Boolean(phoneVerificationToken);
-    if (justVerified && showVerifyModal) {
-      setShowVerifyModal(false);
-      void placeOrder();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phoneVerificationToken, showVerifyModal]);
 
   useEffect(() => {
     if (!commune.trim() || selectedZrTerritory || zrTerritories.length === 0) {
@@ -328,27 +322,33 @@ export function CheckoutPage() {
     setPromoCode("");
   };
 
-  const placeOrder = async (opts: { manualConfirmOverride?: boolean } = {}) => {
+  const placeOrder = async (opts: { manualConfirmOverride?: boolean; token?: string } = {}) => {
+    if (submittingRef.current) {
+      return;
+    }
+    submittingRef.current = true;
+
     const effectiveManualConfirm = opts.manualConfirmOverride ?? manualConfirm;
 
     setSubmitting(true);
     setErrorMessage("");
-
-    const capiEventId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    const getCookie = (name: string) =>
-      document.cookie.split("; ").find((row) => row.startsWith(`${name}=`))?.split("=")[1] ?? undefined;
-    const fbp = getCookie("_fbp");
-    const fbc = getCookie("_fbc");
-
-    pixelSetUserPhone(phone, email.trim() || undefined); // Refresh advanced matching before Lead/Purchase
-    const externalId = getOrCreateExternalId();
-    pixelLead(capiEventId);
-    const _placeContents = cart.map((i) => ({ content_id: i.product._id, content_type: "product", content_name: i.product.name.en || i.product.name.ar || i.product.name.fr }));
-    void ttqIdentify(phone);
-    ttqPlaceAnOrder(_placeContents, total, capiEventId);
-    trackEvent({ eventType: "order_submit" });
+    let created = false;
 
     try {
+      const capiEventId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const getCookie = (name: string) =>
+        document.cookie.split("; ").find((row) => row.startsWith(`${name}=`))?.split("=")[1] ?? undefined;
+      const fbp = getCookie("_fbp");
+      const fbc = getCookie("_fbc");
+
+      pixelSetUserPhone(phone, email.trim() || undefined); // Refresh advanced matching before Lead/Purchase
+      const externalId = getOrCreateExternalId();
+      pixelLead(capiEventId);
+      const _placeContents = cart.map((i) => ({ content_id: i.product._id, content_type: "product", content_name: i.product.name.en || i.product.name.ar || i.product.name.fr }));
+      void ttqIdentify(phone);
+      ttqPlaceAnOrder(_placeContents, total, capiEventId);
+      trackEvent({ eventType: "order_submit" });
+
       const order = await orderService.createOrder({
         customer: {
           fullName,
@@ -357,6 +357,7 @@ export function CheckoutPage() {
           wilayaCode,
           commune,
           address,
+          callbackWindow: callbackWindow || undefined,
         },
         items: cart.map((item) => ({
           productId: item.product._id,
@@ -367,7 +368,7 @@ export function CheckoutPage() {
         promoCode: promoCode || undefined,
         affiliateRef: affiliateRef || undefined,
         capiEventId,
-        phoneVerificationToken: phoneVerificationToken ?? undefined,
+        phoneVerificationToken: opts.token ?? phoneVerificationToken ?? undefined,
         manualConfirm: effectiveManualConfirm || undefined,
         zrTerritoryId: selectedZrTerritory?.id,
         email: email.trim() || undefined,
@@ -379,26 +380,31 @@ export function CheckoutPage() {
         clientUserAgent: navigator.userAgent,
       });
 
+      created = true;
+      rememberPendingOrder(null);
+      rememberConfirmedOrder(order);
+      navigate("/order/success", { replace: true });
+      clearCart();
+      window.localStorage.removeItem(checkoutDraftKey);
+
       pixelPurchase({ orderId: order._id, value: total, eventID: capiEventId });
       ttqPurchase(_placeContents, total, `${capiEventId}_ttq_purchase`);
       trackEvent({ eventType: "purchase", orderId: order._id });
-
-      window.localStorage.removeItem(checkoutDraftKey);
-      rememberPendingOrder(null);
-      rememberConfirmedOrder(order);
-      clearCart();
-      navigate("/order/success");
     } catch (error) {
+      if (created) return;
       const message = error instanceof Error ? error.message : "Unable to create order";
       setErrorMessage(message);
       pushToast(message, "error");
-    } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submittingRef.current || submitting) {
+      return;
+    }
     const validationError = validate();
     if (validationError) {
       setErrorMessage(validationError);
@@ -771,6 +777,8 @@ export function CheckoutPage() {
               )}
             </div>
 
+            <OrderCallbackSelect id="checkout-callback" language={language} value={callbackWindow} onChange={setCallbackWindow} />
+
             {/* Delivery notes — optional */}
             <div className="space-y-1.5">
               <label className="block text-sm font-medium text-slate-600">
@@ -891,6 +899,7 @@ export function CheckoutPage() {
           setPhoneVerificationToken(token);
           setVerifiedPhone(phone.trim());
           setShowVerifyModal(false);
+          void placeOrder({ token });
         }}
         onManualConfirm={() => {
           setManualConfirm(true);

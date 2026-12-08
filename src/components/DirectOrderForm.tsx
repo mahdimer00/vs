@@ -1,12 +1,13 @@
 /**
  * DirectOrderForm — inline checkout on product detail page.
  * Enabled by siteSettings.directOrderMode toggle in admin.
- * No cart, no OTP, no navigation — order placed directly on product page.
+ * Orders are submitted from the product page.
  */
 import { AlertTriangle, Building2, Check, CheckCircle2, Home, Lock, MapPin, MapPinned, Phone, PhoneCall, ShieldCheck, Truck, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useNavigate } from "react-router-dom";
 import { IconField } from "@/components/IconField";
+import { OrderCallbackSelect } from "@/components/OrderCallbackSelect";
 import { OtpVerifyModal } from "@/components/OtpVerifyModal";
 import { useApp } from "@/hooks/useApp";
 import { orderService } from "@/services/order.service";
@@ -17,6 +18,7 @@ import type { DeliveryType, Product, ProductVariant, Wilaya } from "@/types";
 import { formatCurrency } from "@/utils/format";
 import { translate } from "@/utils/i18n";
 import { getOrCreateExternalId } from "@/utils/externalId";
+import type { OrderCallbackWindow } from "@/utils/orderCallback";
 import { pixelAddToCart, pixelLead, pixelPurchase, pixelSetUserPhone } from "@/utils/pixel";
 import { trackEvent } from "@/utils/tracking";
 
@@ -42,6 +44,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
   const [wilayaCode, setWilayaCode] = useState("16");
   const [commune, setCommune] = useState("");
   const [address, setAddress] = useState("");
+  const [callbackWindow, setCallbackWindow] = useState<OrderCallbackWindow | "">("");
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("DESK_PICKUP");
   const [shippingFee, setShippingFee] = useState(initialFee);
   const [submitting, setSubmitting] = useState(false);
@@ -60,6 +63,8 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
 
   const partialLeadFiredRef = useRef(false);
   const partialLeadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submittingRef = useRef(false);
+  const orderSubmittedRef = useRef(false);
 
   const touch = (field: string) => setTouched((prev) => { const s = new Set(prev); s.add(field); return s; });
 
@@ -127,15 +132,16 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
   const isHighIntent = nameValid && phoneValid;
   const completedCount = [nameValid, phoneValid, commune.trim().length > 0, address.trim().length >= 5].filter(Boolean).length;
 
-  const isDirty = touched.size > 0 && !orderSubmitted;
+  const isDirty = Boolean(fullName || phone || commune || address || callbackWindow) && !orderSubmitted;
 
   // Block in-app navigation when form is partially filled
-  const blocker = useBlocker(isDirty);
+  // Check the ref at navigation time, before React commits the success state.
+  const blocker = useBlocker(() => isDirty && !orderSubmittedRef.current);
 
   // Block browser close / refresh / URL change
   useEffect(() => {
     if (!isDirty) return;
-    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    const handler = (e: BeforeUnloadEvent) => { if (!orderSubmittedRef.current) e.preventDefault(); };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [isDirty]);
@@ -232,7 +238,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
 
   const submit = async (opts: { manualConfirmOverride?: boolean; token?: string | null } = {}) => {
     // Hard guard — never allow re-entry once submitted or while submitting
-    if (submitting || orderSubmitted) return;
+    if (submittingRef.current || submitting || orderSubmitted || orderSubmittedRef.current) return;
 
     const err = validate();
     if (err) {
@@ -247,6 +253,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setErrorMessage("");
 
@@ -264,6 +271,7 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
           wilayaCode,
           commune,
           address: address.trim(),
+          callbackWindow: callbackWindow || undefined,
         },
         items: [{ productId: product._id, variantId: variant._id, quantity }],
         deliveryType,
@@ -279,18 +287,19 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
         formDuration: Math.floor((Date.now() - formStartRef.current) / 1000),
       });
 
+      orderSubmittedRef.current = true;
+      setOrderSubmitted(true);
+      setShowOtpModal(false);
+      rememberConfirmedOrder(order);
+      navigate("/order/success", { replace: true });
       pixelPurchase({ orderId: order._id, value: total, eventID: capiEventId });
       trackEvent({ eventType: "purchase", orderId: order._id });
-
-      rememberConfirmedOrder(order);
-      // Lock permanently BEFORE navigating — setSubmitting(false) must NOT run on success
-      setOrderSubmitted(true);
-      navigate("/order/success");
-      // intentionally no setSubmitting(false) here — form stays locked
     } catch (error) {
+      if (orderSubmittedRef.current) return;
       const message = error instanceof Error ? error.message : translate(language, "checkoutSubmitting");
       setErrorMessage(message);
       pushToast(message, "error");
+      submittingRef.current = false;
       setSubmitting(false); // only reset on failure so they can retry
     }
   };
@@ -542,6 +551,8 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
           : <p className="ps-1 text-[11px] text-slate-400">{language === "ar" ? "حي أو شارع قريب — المندوب سيتصل لتأكيد التفاصيل" : "Nearby street/district — agent will call to confirm"}</p>}
       </div>
 
+      <OrderCallbackSelect id="dof-callback" language={language} value={callbackWindow} onChange={setCallbackWindow} />
+
       {/* Shipping fee + delivery time */}
       {selectedZrTerritory ? (
         <div className="flex items-center justify-between rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3">
@@ -687,20 +698,20 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
       </div>
     )}
     {/* Exit-confirmation dialog — shown when user tries to navigate away with a dirty form */}
-    {blocker.state === "blocked" && (
-      <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 px-4 backdrop-blur-sm" dir="rtl">
+    {!orderSubmitted && blocker.state === "blocked" && (
+      <div role="dialog" aria-modal="true" aria-labelledby="dof-leave-title" className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 px-4 backdrop-blur-sm">
         <div className="w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-2xl">
           <div className="bg-gradient-to-br from-amber-50 to-orange-50 px-6 pt-6 pb-4 text-center">
             <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-amber-100">
               <AlertTriangle className="h-7 w-7 text-amber-500" />
             </div>
-            <h2 className="text-lg font-black text-slate-950">
-              {language === "ar" ? "لم تكمل طلبك بعد!" : "Commande non terminée !"}
+            <h2 id="dof-leave-title" className="text-lg font-black text-slate-950">
+              {language === "ar" ? "لم تكمل طلبك بعد!" : language === "fr" ? "Commande non terminée !" : "Your order is incomplete"}
             </h2>
             <p className="mt-1.5 text-sm font-semibold leading-6 text-slate-600">
               {language === "ar"
                 ? "لقد أدخلت بياناتك ولم تُرسل الطلب. هل تريد إكمال الشراء؟"
-                : "Vous avez saisi vos informations mais n'avez pas confirmé. Terminer la commande ?"}
+                : language === "fr" ? "Voulez-vous revenir au formulaire pour envoyer votre commande ?" : "Return to the form to submit your order?"}
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 p-4">
@@ -710,14 +721,14 @@ export function DirectOrderForm({ product, variant, quantity, shippingFee: initi
               className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 text-sm font-black text-white shadow-sm transition hover:opacity-90"
             >
               <ShieldCheck className="h-4 w-4" />
-              {language === "ar" ? "إكمال الطلب" : "Terminer"}
+              {language === "ar" ? "إكمال الطلب" : language === "fr" ? "Terminer" : "Continue order"}
             </button>
             <button
               type="button"
               onClick={() => blocker.proceed()}
               className="flex h-12 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-500 transition hover:bg-slate-100"
             >
-              {language === "ar" ? "مغادرة" : "Quitter"}
+              {language === "ar" ? "مغادرة" : language === "fr" ? "Quitter" : "Leave"}
             </button>
           </div>
         </div>

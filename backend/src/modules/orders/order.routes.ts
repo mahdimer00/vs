@@ -4,7 +4,7 @@ import { z } from "zod";
 import { authMiddleware } from "../../middleware/auth.middleware.js";
 import { permissionMiddleware } from "../../middleware/permission.middleware.js";
 import { orderCreateRateLimitMiddleware, orderTrackRateLimitMiddleware } from "../../middleware/rateLimit.middleware.js";
-import { OrderModel, PromoCodeModel, PromoCodeUsageModel } from "../../models/orders.model.js";
+import { ORDER_CALLBACK_WINDOWS, OrderModel, PromoCodeModel, PromoCodeUsageModel } from "../../models/orders.model.js";
 import { ProductModel, ProductVariantModel } from "../../models/catalog.model.js";
 import { WilayaModel } from "../../models/shipping.model.js";
 import { asyncHandler } from "../../utils/async-handler.js";
@@ -55,6 +55,7 @@ const createOrderSchema = z.object({
     commune: z.string().min(2),
     address: z.string().min(5),
     deliveryNotes: z.string().max(500).optional(),
+    callbackWindow: z.enum(ORDER_CALLBACK_WINDOWS).optional(),
   }),
   items: z
     .array(
@@ -542,6 +543,7 @@ router.post(
         commune: input.customer.commune,
         address: input.customer.address,
         deliveryNotes: input.customer.deliveryNotes ?? null,
+        callbackWindow: input.customer.callbackWindow ?? null,
       },
       items,
       subtotal,
@@ -617,6 +619,7 @@ router.post(
         `📦 رقم الطلب: ${order.orderNumber}`,
         `👤 الزبون: ${customer?.fullName}`,
         `📞 الهاتف: ${customer?.phone}${recentSamePhone > 0 ? ` ⚠️ <b>${recentSamePhone} طلب آخر بنفس الرقم خلال 24h</b>` : ""}`,
+        input.customer.callbackWindow ? `🕒 وقت الاتصال المفضّل: <code>${input.customer.callbackWindow.replace("-", " – ")}</code> (توقيت الجزائر)` : null,
         `📍 الولاية: ${wilayaName}, ${customer?.commune}`,
         `🚚 التوصيل: ${order.deliveryType === "HOME_DELIVERY" ? "توصيل للمنزل" : "استلام من المكتب"}`,
         `🛍 المنتجات:\n${itemsList}`,

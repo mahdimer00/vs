@@ -1,6 +1,8 @@
 import { model, Schema } from "mongoose";
 import { localizedTextSchema } from "./shared.js";
 
+export const ORDER_CALLBACK_WINDOWS = ["10:00-12:00", "12:00-14:00", "14:00-16:00", "16:00-18:00", "18:00-20:00"] as const;
+
 const orderItemSchema = new Schema(
   {
     productId: { type: String, required: true },
@@ -28,6 +30,7 @@ const orderSchema = new Schema(
       commune: { type: String, required: true },
       address: { type: String, required: true },
       deliveryNotes: { type: String, default: null },
+      callbackWindow: { type: String, enum: ORDER_CALLBACK_WINDOWS, default: null },
     },
     items: [orderItemSchema],
     subtotal: { type: Number, required: true },

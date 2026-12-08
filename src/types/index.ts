@@ -1,3 +1,5 @@
+import type { OrderCallbackWindow } from "@/utils/orderCallback";
+
 export type Locale = "ar" | "fr" | "en";
 
 export interface LocalizedText {
@@ -182,6 +184,7 @@ export interface Order {
     wilaya: Wilaya | string;
     commune: string;
     address: string;
+    callbackWindow?: OrderCallbackWindow | null;
   };
   items: OrderItem[];
   subtotal: number;

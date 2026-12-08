@@ -3,12 +3,15 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Seo } from "@/components/Seo";
 import { useApp } from "@/hooks/useApp";
+import type { Order } from "@/types";
 import { formatCurrency } from "@/utils/format";
 import { translate } from "@/utils/i18n";
+import { formatOrderCallbackWindow } from "@/utils/orderCallback";
 
 export function OrderSuccessPage() {
   const { confirmedOrder, language, pendingOrder, rememberPendingOrder } = useApp();
-  const order = confirmedOrder as { orderNumber?: string; total?: number } | null;
+  const order = confirmedOrder as Partial<Pick<Order, "orderNumber" | "total" | "customer">> | null;
+  const callbackWindow = order?.customer?.callbackWindow;
 
   useEffect(() => {
     if (pendingOrder) {
@@ -27,6 +30,12 @@ export function OrderSuccessPage() {
         <p className="mt-3 text-sm leading-7 text-slate-600">
           {translate(language, "orderSuccessDescription")} {order?.orderNumber ? `#${order.orderNumber}` : ""}
         </p>
+        {callbackWindow ? (
+          <p className="mt-2 text-sm font-semibold text-orange-800">
+            {translate(language, "orderCallbackPreferred")} <bdi dir="ltr">{formatOrderCallbackWindow(callbackWindow)}</bdi>
+            {" · "}{translate(language, "checkoutCallbackTimezone")}
+          </p>
+        ) : null}
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <div className="rounded-[1.35rem] bg-slate-50 px-4 py-4 text-start">
             <div className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">{translate(language, "trackByOrderNumber")}</div>
